@@ -1,4 +1,4 @@
-// 빈티지 아카이브 화면. 주소 뒤 #/ 로 화면을 나눕니다.
+// Bet Cave(빈티지 아카이브) 화면. 주소 뒤 #/ 로 화면을 나눕니다.
 //   #/            목록(사진 카드 2열, 검색, 신뢰도 걸러 보기)
 //   #/item/<id>   상세(사진 넘겨 보기, 기록, AI 부연 설명)
 //   #/new         새 기록   #/edit/<id> 기록 고치기   #/settings 설정·백업
@@ -61,7 +61,7 @@ function toast(msg, ms = 2600) {
   toastTimer = setTimeout(() => { t.hidden = true; }, ms);
 }
 
-function setTop({ title = '빈티지 아카이브', back = null, right = [] } = {}) {
+function setTop({ title = 'Bet Cave', back = null, right = [] } = {}) {
   titleEl.firstElementChild.textContent = title;
   backBtn.hidden = !back;
   backBtn.replaceChildren(icon('back'));
@@ -91,7 +91,7 @@ async function loadList(force = false) {
 
 // ---------- 잠금 ----------
 function showLock() {
-  setTop({ title: '빈티지 아카이브' });
+  setTop({ title: 'Bet Cave' });
   const input = h('input', { type: 'password', inputmode: 'text', autocomplete: 'current-password', placeholder: '접근 코드' });
   const status = h('p', { class: 'status' });
   const go = async () => {

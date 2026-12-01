@@ -1,3 +1,4 @@
+import { tallyGemini } from './gemini-tally.js';
 // AI 보강: 사용자가 넣은 기록과 사진을 바탕으로 부연 설명을 덧붙입니다.
 // 1) Tavily 키가 있으면 웹 검색 2회(2크레딧)로 근거를 모읍니다. 2) Gemini가 사진·기록·검색 결과를 읽고 JSON으로 정리합니다.
 // 사용자가 적은 칸은 고치지 않고, 결과는 기록의 ai 칸에 따로 저장합니다.
@@ -115,6 +116,7 @@ async function callGemini(env, parts) {
         headers: { 'content-type': 'application/json', 'x-goog-api-key': env.GEMINI_API_KEY },
         body,
       });
+      await tallyGemini(env.ARCHIVE, model, res.ok, '부연 설명');
       if (res.ok) {
         const data = await res.json();
         const text = (data?.candidates?.[0]?.content?.parts || []).filter((p) => !p.thought).map((p) => p.text || '').join('');

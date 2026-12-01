@@ -5,6 +5,7 @@ import { handleItems, handlePhotoUpload, handlePhotoGet } from './items.js';
 import { handleLink, handlePhotoImport } from './link.js';
 import { handleEnrich } from './enrich.js';
 import { handleRestore } from './backup.js';
+import { geminiUsage } from './gemini-tally.js';
 
 // 화면에 필요한 것만 알려 줍니다(키 값은 내보내지 않음).
 function config(env) {
@@ -20,6 +21,8 @@ export async function route(request, env) {
   const { pathname } = new URL(request.url);
   if (!pathname.startsWith('/api/')) return env.ASSETS.fetch(request);
   if (pathname === '/api/config') return config(env);
+  // 컨트롤 타워용: 오늘(태평양 시각) Gemini 호출 횟수만 알려 줌(내용·키 없음)
+  if (pathname === '/api/gemini-usage') return json(200, await geminiUsage(env.ARCHIVE));
   if (!env.ARCHIVE) return fail(500, '저장소(ARCHIVE)가 연결되어 있지 않습니다.');
 
   const photo = /^\/api\/photo\/([A-Za-z0-9_-]+)$/.exec(pathname);

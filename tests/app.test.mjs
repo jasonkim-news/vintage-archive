@@ -1,0 +1,172 @@
+// 서버 점검: node tests/app.test.mjs
+import assert from 'node:assert/strict';
+import { route } from '../src/worker.js';
+import { parseListing, cleanLink, biggerImage } from '../src/link.js';
+import { parseAnswer, searchQueries } from '../src/enrich.js';
+
+let passed = 0;
+const test = async (name, fn) => { await fn(); passed++; console.log('ok -', name); };
+
+// 메모리로 흉내 낸 KV
+function fakeKV() {
+  const m = new Map();
+  return {
+    m,
+    async put(k, v, o = {}) { m.set(k, { v, meta: o.metadata ?? null }); },
+    async get(k, type) { const e = m.get(k); if (!e) return null; return type === 'json' ? JSON.parse(e.v) : e.v; },
+    async getWithMetadata(k) { const e = m.get(k); return e ? { value: e.v, metadata: e.meta } : { value: null, metadata: null }; },
+    async delete(k) { m.delete(k); },
+    async list({ prefix }) { return { keys: [...m.keys()].filter((k) => k.startsWith(prefix)).map((name) => ({ name, metadata: m.get(name).meta })), list_complete: true }; },
+  };
+}
+const env = (extra = {}) => ({ ARCHIVE: fakeKV(), APP_PASSCODE: 'pw', ASSETS: { fetch: () => new Response('page') }, ...extra });
+const req = (path, { method = 'GET', body, code = 'pw', type } = {}) => new Request(`https://x.test${path}`, {
+  method,
+  headers: { 'x-access-code': code, ...(type ? { 'content-type': type } : body !== undefined ? { 'content-type': 'application/json' } : {}) },
+  body: body === undefined ? undefined : (typeof body === 'string' || body instanceof Uint8Array ? body : JSON.stringify(body)),
+});
+const call = async (e, path, opts) => { const r = await route(req(path, opts), e); return { status: r.status, data: await r.json().catch(() => null), res: r }; };
+
+const FF_HTML = `<html><head>
+<meta data-rh="true" property="og:site_name" content="FruitsFamily"/>
+<meta data-rh="true" property="og:title" content="LVC 1960 501ZXX 셀비지 데님 팬츠 | 후루츠패밀리"/>
+<meta data-rh="true" property="og:image" content="https://image.production.fruitsfamily.com/public/product/resized%40width620/LvhW0oR1a-f60d9d5ffe37.jpg"/>
+<meta data-rh="true" property="product:price:amount" content="200000"/>
+<meta data-rh="true" property="product:price:currency" content="KRW"/>
+<script type="application/ld+json">{"@context":"https://schema.org/","@type":"Product","name":"LVC 1960 501ZXX 셀비지 데님 팬츠","image":["https://image.production.fruitsfamily.com/public/product/resized%40width620/LvhW0oR1a-f60d9d5ffe37.jpg","https://image.production.fruitsfamily.com/public/product/resized%40width620/n_X-RdI-Qv-4561a3c3206a.jpg"],"description":"브랜드: Levi's® Vintage Clothing (LVC)\\n​모델명: 1960 501® Z Selvedge Jeans","size":"36","brand":{"@type":"Brand","name":"Levi's Vintage Clothing"}}</script>
+</head><body>본문</body></html>`;
+
+await test('후루츠패밀리 페이지에서 상품 정보를 읽는다', () => {
+  const info = parseListing(FF_HTML, 'https://fruitsfamily.com/product/6jaz9/x');
+  assert.equal(info.title, 'LVC 1960 501ZXX 셀비지 데님 팬츠');
+  assert.equal(info.brand, "Levi's Vintage Clothing");
+  assert.equal(info.price, '200,000원');
+  assert.equal(info.source, '후루츠패밀리');
+  assert.equal(info.size, '36');
+  assert.equal(info.images.length, 2);
+  assert.ok(info.images[0].includes('width1125'));
+  assert.ok(!info.description.includes('​'));
+  assert.ok(info.description.startsWith("브랜드: Levi's® Vintage Clothing (LVC)\n모델명"));
+});
+
+await test('JSON-LD가 없으면 og 태그로 읽는다', () => {
+  const html = `<meta property="og:title" content="Levi&#x27;s 501 - 32 | Shop"><meta property="og:image" content="/img/a.jpg"><meta property="og:description" content="설명">`;
+  const info = parseListing(html, 'https://www.example.com/p/1');
+  assert.equal(info.title, "Levi's 501 - 32");
+  assert.deepEqual(info.images, ['https://www.example.com/img/a.jpg']);
+  assert.equal(info.description, '설명');
+  assert.equal(info.source, 'example.com');
+});
+
+await test('내부 주소는 거절한다', () => {
+  assert.equal(cleanLink('http://localhost/x'), null);
+  assert.equal(cleanLink('http://10.0.0.1/x'), null);
+  assert.equal(cleanLink('https://a.com:8080/x'), null);
+  assert.ok(cleanLink('https://fruitsfamilyapp.onelink.me/Agm2/idvonmii'));
+  assert.equal(biggerImage('https://x.com/a.jpg'), 'https://x.com/a.jpg');
+});
+
+await test('접근 코드가 틀리면 막고, 사진 보기는 코드 없이 열린다', async () => {
+  const e = env();
+  assert.equal((await call(e, '/api/items', { code: 'no' })).status, 401);
+  assert.equal((await call(e, '/api/config', { code: '' })).data.locked, true);
+  const up = await call(e, '/api/photos', { method: 'POST', body: new Uint8Array([1, 2, 3]), type: 'image/jpeg' });
+  assert.equal(up.status, 200);
+  const r = await route(req(`/api/photo/${up.data.id}`, { code: '' }), e);
+  assert.equal(r.status, 200);
+  assert.equal(r.headers.get('content-type'), 'image/jpeg');
+  assert.equal((await call(e, '/api/photos', { method: 'POST', body: 'x', type: 'text/plain' })).status, 400);
+});
+
+await test('기록을 만들고, 목록·수정·삭제가 된다', async () => {
+  const e = env();
+  const p1 = (await call(e, '/api/photos', { method: 'POST', body: new Uint8Array([1]), type: 'image/png' })).data.id;
+  const p2 = (await call(e, '/api/photos', { method: 'POST', body: new Uint8Array([2]), type: 'image/png' })).data.id;
+  const made = await call(e, '/api/items', { method: 'POST', body: { title: ' LVC 501Z ', reliability: '중간 이하', photos: [p1, p2, '../bad'], link: 'javascript:alert(1)', ai: { fake: 1 } } });
+  assert.equal(made.status, 200);
+  const it = made.data.item;
+  assert.equal(it.title, 'LVC 501Z');
+  assert.deepEqual(it.photos, [p1, p2]);
+  assert.equal(it.link, '');
+  assert.equal(it.ai, null);
+  assert.match(it.date, /^\d{4}-\d{2}-\d{2}$/);
+
+  const list = (await call(e, '/api/items')).data.items;
+  assert.equal(list.length, 1);
+  assert.equal(list[0].cover, p1);
+  assert.equal(list[0].reliability, '중간 이하');
+
+  // AI 보강은 수정해도 남고, 뺀 사진은 저장소에서도 지워진다
+  e.ARCHIVE.m.set(`item:${it.id}`, { v: JSON.stringify({ ...it, ai: { summary: 's' } }), meta: {} });
+  const upd = await call(e, `/api/items/${it.id}`, { method: 'PUT', body: { ...it, title: '바꿈', photos: [p2], reliability: '없는값' } });
+  assert.equal(upd.data.item.title, '바꿈');
+  assert.equal(upd.data.item.reliability, '');
+  assert.equal(upd.data.item.ai.summary, 's');
+  assert.equal(e.ARCHIVE.m.has(`photo:${p1}`), false);
+
+  assert.equal((await call(e, `/api/items/${it.id}`, { method: 'DELETE' })).status, 200);
+  assert.equal(e.ARCHIVE.m.has(`photo:${p2}`), false);
+  assert.equal((await call(e, `/api/items/${it.id}`)).status, 404);
+});
+
+await test('AI 답을 읽고, 쓰인 번호의 출처만 남긴다', () => {
+  const sources = [{ n: 1, title: 'A', url: 'https://a', content: '' }, { n: 2, title: 'B', url: 'https://b', content: '' }];
+  const ai = parseAnswer('```json\n{"summary":"요약 [2]","details":["가 (사진)",""],"dating":[],"checks":["품번 확인"],"reliability":{"level":"중간","reason":"이유"}}\n```', sources);
+  assert.equal(ai.summary, '요약 [2]');
+  assert.deepEqual(ai.details, ['가 (사진)']);
+  assert.equal(ai.reliability.level, '중간');
+  assert.deepEqual(ai.sources, [{ n: 2, title: 'B', url: 'https://b' }]);
+  assert.equal(parseAnswer('엉망', []), null);
+  assert.equal(parseAnswer('{"reliability":{"level":"최고"}}', []).reliability.level, '');
+  assert.deepEqual(searchQueries({ brand: "Levi's", title: 'LVC 501Z' }), ["Levi's LVC 501Z", "Levi's LVC 501Z history details"]);
+});
+
+await test('AI 보강 전체 흐름(검색·Gemini 흉내)', async () => {
+  const e = env({ GEMINI_API_KEY: 'g', TAVILY_API_KEY: 't' });
+  const pid = (await call(e, '/api/photos', { method: 'POST', body: new Uint8Array([9, 9]), type: 'image/jpeg' })).data.id;
+  const it = (await call(e, '/api/items', { method: 'POST', body: { title: 'LVC 501Z', brand: "Levi's", photos: [pid] } })).data.item;
+  const realFetch = globalThis.fetch;
+  let geminiBody = null;
+  globalThis.fetch = async (url, opts) => {
+    if (String(url).includes('tavily')) return new Response(JSON.stringify({ results: [{ title: 'LVC 501Z 소개', url: 'https://src', content: '1954 501Z' }] }));
+    geminiBody = JSON.parse(opts.body);
+    return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: '{"summary":"LVC 복각 [1]","reliability":{"level":"중간","reason":"r"}}' }] } }] }));
+  };
+  try {
+    const r = await call(e, '/api/enrich', { method: 'POST', body: { id: it.id } });
+    assert.equal(r.status, 200);
+    assert.equal(r.data.item.ai.summary, 'LVC 복각 [1]');
+    assert.deepEqual(r.data.item.ai.sources, [{ n: 1, title: 'LVC 501Z 소개', url: 'https://src' }]);
+    assert.equal(r.data.item.ai.searched, true);
+    assert.equal(geminiBody.contents[0].parts[0].inline_data.mime_type, 'image/jpeg');
+    assert.equal(r.data.item.title, 'LVC 501Z');
+    const list = (await call(e, '/api/items')).data.items;
+    assert.equal(list[0].ai, true);
+  } finally { globalThis.fetch = realFetch; }
+});
+
+await test('백업 되살리기는 아이디·사진·AI를 그대로 넣는다', async () => {
+  const e = env();
+  const id = 'AAAAAAAAAAAAAAAAAAAAAA';
+  const pid = 'BBBBBBBBBBBBBBBBBBBBBB';
+  const r = await call(e, '/api/restore', { method: 'POST', body: { item: { id, title: '복원', photos: [pid], ai: { summary: 'x' } }, photos: [{ id: pid, type: 'image/jpeg', data: btoa('abc') }] } });
+  assert.equal(r.status, 200);
+  const got = (await call(e, `/api/items/${id}`)).data.item;
+  assert.equal(got.title, '복원');
+  assert.equal(got.ai.summary, 'x');
+  assert.equal(e.ARCHIVE.m.has(`photo:${pid}`), true);
+});
+
+await test('링크 읽기(사이트 흉내)', async () => {
+  const e = env();
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async () => { const r = new Response(FF_HTML, { headers: { 'content-type': 'text/html; charset=utf-8' } }); Object.defineProperty(r, 'url', { value: 'https://fruitsfamily.com/product/6jaz9' }); return r; };
+  try {
+    const r = await call(e, '/api/link', { method: 'POST', body: { url: 'https://fruitsfamilyapp.onelink.me/Agm2/idvonmii' } });
+    assert.equal(r.status, 200);
+    assert.equal(r.data.url, 'https://fruitsfamily.com/product/6jaz9');
+    assert.equal(r.data.images.length, 2);
+  } finally { globalThis.fetch = realFetch; }
+});
+
+console.log(`\n${passed}개 통과`);

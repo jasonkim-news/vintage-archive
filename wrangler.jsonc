@@ -1,0 +1,14 @@
+{
+  "name": "vintage-archive",
+  "main": "src/worker.js",
+  "compatibility_date": "2025-09-01",
+  "assets": {
+    "directory": "./public",
+    "binding": "ASSETS",
+    "run_worker_first": ["/api/*"]
+  },
+  // 기록·사진 저장소. id를 적지 않으면 배포할 때 Cloudflare가 자동으로 만듭니다.
+  "kv_namespaces": [
+    { "binding": "ARCHIVE" }
+  ]
+}

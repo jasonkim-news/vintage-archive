@@ -1,0 +1,8 @@
+# 로컬 실행용 예시입니다. 이 파일을 .dev.vars 로 복사해서 값을 채우세요. (.dev.vars는 git에 올리지 않습니다)
+APP_PASSCODE=본인만_아는_접근_코드
+GEMINI_API_KEY=여기에_Gemini_키
+
+# 선택 사항
+# TAVILY_API_KEY=tvly-여기에_Tavily_키   (있으면 AI 보강 때 웹 검색 2회로 근거를 붙입니다)
+# GEMINI_MODEL=gemini-3.5-flash-lite
+# GEMINI_FALLBACK_MODEL=gemini-2.5-flash

@@ -1,0 +1,48 @@
+// Cloudflare Worker 진입점.
+// /api/* 만 코드로 처리하고, 나머지는 public 폴더의 화면 파일을 그대로 돌려줍니다.
+import { json, fail, checkAccess } from './http.js';
+import { handleItems, handlePhotoUpload, handlePhotoGet } from './items.js';
+import { handleLink, handlePhotoImport } from './link.js';
+import { handleEnrich } from './enrich.js';
+import { handleRestore } from './backup.js';
+
+// 화면에 필요한 것만 알려 줍니다(키 값은 내보내지 않음).
+function config(env) {
+  return json(200, {
+    ready: Boolean(env.ARCHIVE),
+    locked: Boolean(env.APP_PASSCODE),
+    ai: Boolean(env.GEMINI_API_KEY),
+    search: Boolean(env.TAVILY_API_KEY),
+  });
+}
+
+export async function route(request, env) {
+  const { pathname } = new URL(request.url);
+  if (!pathname.startsWith('/api/')) return env.ASSETS.fetch(request);
+  if (pathname === '/api/config') return config(env);
+  if (!env.ARCHIVE) return fail(500, '저장소(ARCHIVE)가 연결되어 있지 않습니다.');
+
+  const photo = /^\/api\/photo\/([A-Za-z0-9_-]+)$/.exec(pathname);
+  if (photo && request.method === 'GET') return handlePhotoGet({ env, id: photo[1] });
+
+  const denied = checkAccess(request, env);
+  if (denied) return denied;
+
+  if (pathname === '/api/check') return json(200, { ok: true });
+  if (pathname === '/api/items') return handleItems({ request, env });
+  const item = /^\/api\/items\/([A-Za-z0-9_-]+)$/.exec(pathname);
+  if (item) return handleItems({ request, env, id: item[1] });
+  if (pathname === '/api/photos') return handlePhotoUpload({ request, env });
+  if (pathname === '/api/photos/import') return handlePhotoImport({ request, env });
+  if (pathname === '/api/link') return handleLink({ request, env });
+  if (pathname === '/api/enrich') return handleEnrich({ request, env });
+  if (pathname === '/api/restore') return handleRestore({ request, env });
+  return fail(404, '없는 주소입니다.');
+}
+
+export default {
+  async fetch(request, env) {
+    try { return await route(request, env); }
+    catch (err) { return fail(500, `서버 오류: ${String(err?.message || err).slice(0, 200)}`); }
+  },
+};

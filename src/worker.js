@@ -6,6 +6,7 @@ import { handleLink, handlePhotoImport } from './link.js';
 import { handleEnrich, searchProviders } from './enrich.js';
 import { handleRestore } from './backup.js';
 import { geminiUsage } from './gemini-tally.js';
+import { exaUsage } from './exa-tally.js';
 
 // 화면에 필요한 것만 알려 줍니다(키 값은 내보내지 않음).
 function config(env) {
@@ -24,6 +25,8 @@ export async function route(request, env) {
   if (pathname === '/api/config') return config(env);
   // 컨트롤 타워용: 오늘(태평양 시각) Gemini 호출 횟수만 알려 줌(내용·키 없음)
   if (pathname === '/api/gemini-usage') return json(200, await geminiUsage(env.ARCHIVE));
+  // Mentat Ops용: Exa 검색 횟수·비용(누적, 이번 달)
+  if (pathname === '/api/exa-usage') return json(200, await exaUsage(env.ARCHIVE));
   if (!env.ARCHIVE) return fail(500, '저장소(ARCHIVE)가 연결되어 있지 않습니다.');
 
   const photo = /^\/api\/photo\/([A-Za-z0-9_-]+)$/.exec(pathname);

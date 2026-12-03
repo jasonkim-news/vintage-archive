@@ -1,4 +1,5 @@
 import { tallyGemini } from './gemini-tally.js';
+import { tallyExa } from './exa-tally.js';
 // AI 보강: 사용자가 넣은 기록과 사진을 바탕으로 부연 설명을 덧붙입니다.
 // 1) 검색 키(Exa·Tavily)가 있으면 웹 검색 2회로 근거를 모읍니다. 2) Gemini가 사진·기록·검색 결과를 읽고 JSON으로 정리합니다.
 // 사용자가 적은 칸은 고치지 않고, 결과는 기록의 ai 칸에 따로 저장합니다.
@@ -50,8 +51,9 @@ const PROVIDERS = {
         headers: { 'content-type': 'application/json', 'x-api-key': env.EXA_API_KEY },
         body: JSON.stringify({ query, type: 'fast', numResults: 5, contents: { highlights: { maxCharacters: 900 } } }),
       });
-      if (!res.ok) throw new Error(`exa ${res.status}`);
+      if (!res.ok) { await tallyExa(env.ARCHIVE, false); throw new Error(`exa ${res.status}`); }
       const data = await res.json();
+      await tallyExa(env.ARCHIVE, true, data?.costDollars?.total);
       return (Array.isArray(data?.results) ? data.results : []).map((r) => ({
         title: r.title, url: r.url,
         content: Array.isArray(r.highlights) ? r.highlights.join(' … ') : String(r.text || r.summary || ''),

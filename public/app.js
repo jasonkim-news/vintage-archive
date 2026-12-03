@@ -275,7 +275,7 @@ async function showEdit(id) {
       const fill = (key, val) => { if (val && !f[key].value.trim()) f[key].value = val; };
       fill('title', info.title);
       fill('brand', info.brand);
-      fill('price', [info.price, info.availability].filter(Boolean).join(' · '));
+      fill('price', info.price); // 아카이브는 직접 구매한 물건만 기록하므로 품절 여부는 넣지 않습니다
       fill('source', info.source);
       f.link.value = info.url || url;
       const sellerText = [info.size ? `사이즈: ${info.size}` : '', info.description].filter(Boolean).join('\n');

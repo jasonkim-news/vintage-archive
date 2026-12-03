@@ -118,10 +118,18 @@ await test('기록을 만들고, 목록·수정·삭제가 된다', async () => 
 await test('AI 답을 읽고, 쓰인 번호의 출처만 남긴다', () => {
   const sources = [{ n: 1, title: 'A', url: 'https://a', content: '' }, { n: 2, title: 'B', url: 'https://b', content: '' }];
   const ai = parseAnswer('```json\n{"summary":"요약 [2]","details":["가 (사진)",""],"dating":[],"checks":["품번 확인"],"reliability":{"level":"중간","reason":"이유"}}\n```', sources);
-  assert.equal(ai.summary, '요약 [2]');
+  assert.equal(ai.summary, '요약 [1]');
   assert.deepEqual(ai.details, ['가 (사진)']);
   assert.equal(ai.reliability.level, '중간');
-  assert.deepEqual(ai.sources, [{ n: 2, title: 'B', url: 'https://b' }]);
+  assert.deepEqual(ai.sources, [{ n: 1, title: 'B', url: 'https://b' }]);
+  // 건너뛴 번호는 처음 나온 순서대로 1, 2, 3으로 다시 매기고, 없는 번호는 지운다
+  const many = [1, 2, 3, 4, 5, 6, 7, 8].map((n) => ({ n, title: `S${n}`, url: `https://s/${n}`, content: '' }));
+  const ai2 = parseAnswer('{"summary":"가 [6].","background":"나 [2] 다 [6], [9].","details":["라 [8]"],"dating":[],"checks":[],"reliability":{"level":"높음","reason":"마 [2]"}}', many);
+  assert.equal(ai2.summary, '가 [1].');
+  assert.equal(ai2.background, '나 [2] 다 [1].');
+  assert.deepEqual(ai2.details, ['라 [3]']);
+  assert.equal(ai2.reliability.reason, '마 [2]');
+  assert.deepEqual(ai2.sources.map((x) => [x.n, x.title]), [[1, 'S6'], [2, 'S2'], [3, 'S8']]);
   assert.equal(parseAnswer('엉망', []), null);
   assert.equal(parseAnswer('{"reliability":{"level":"최고"}}', []).reliability.level, '');
   assert.deepEqual(searchQueries({ brand: "Levi's", title: 'LVC 501Z' }), ["Levi's LVC 501Z", "Levi's LVC 501Z history details"]);

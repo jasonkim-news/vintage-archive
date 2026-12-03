@@ -135,9 +135,26 @@ export function parseAnswer(text, sources) {
     checks: cleanList(obj?.checks),
     reliability: { level: RELIABILITY.includes(level) ? level : '', reason: String(obj?.reliability?.reason || '').trim().slice(0, 300) },
   };
-  // 답에 쓰인 번호의 출처만 남깁니다. 제목·주소는 모델이 아니라 검색 결과에서 채웁니다.
-  const all = JSON.stringify(ai);
-  ai.sources = sources.filter((s) => all.includes(`[${s.n}]`)).map(({ n, title, url }) => ({ n, title, url }));
+  // 답에 쓰인 출처만 남기고, 글에 처음 나온 순서대로 1, 2, 3… 으로 번호를 다시 매깁니다.
+  // (검색 결과 8개 중 몇 개만 쓰이면 1, 2, 6처럼 번호가 건너뛰기 때문)
+  // 제목·주소는 모델이 아니라 검색 결과에서 채우고, 검색 결과에 없는 번호 표시는 지웁니다.
+  const byN = new Map(sources.map((src) => [src.n, src]));
+  const texts = [ai.summary, ai.background, ...ai.details, ...ai.dating, ...ai.checks, ai.reliability.reason];
+  const order = [];
+  for (const t of texts) for (const m of t.matchAll(/\[(\d+)\]/g)) {
+    const n = Number(m[1]);
+    if (byN.has(n) && !order.includes(n)) order.push(n);
+  }
+  const renumber = (t) => t
+    .replace(/(,\s*)?\[(\d+)\]/g, (all, comma, d) => (order.includes(Number(d)) ? `${comma || ''}[${order.indexOf(Number(d)) + 1}]` : ''))
+    .replace(/\s+([.,])/g, '$1').replace(/\s{2,}/g, ' ').trim();
+  ai.summary = renumber(ai.summary);
+  ai.background = renumber(ai.background);
+  ai.details = ai.details.map(renumber);
+  ai.dating = ai.dating.map(renumber);
+  ai.checks = ai.checks.map(renumber);
+  ai.reliability.reason = renumber(ai.reliability.reason);
+  ai.sources = order.map((n, i) => ({ n: i + 1, title: byN.get(n).title, url: byN.get(n).url }));
   return ai;
 }
 

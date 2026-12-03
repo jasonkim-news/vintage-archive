@@ -19,7 +19,8 @@ Cloudflare Workers(무료) + KV 저장소로 동작하고, 폰과 PC에서 같�
 
 ## AI 부연 설명
 
-- `POST /api/enrich`. Tavily 키가 있으면 웹 검색 2회(2크레딧)로 근거를 모으고, Gemini가 사진(최대 4장)·기록·검색 결과를 읽어 정리합니다.
+- `POST /api/enrich`. 검색 키가 있으면 웹 검색 2회로 근거를 모으고, Gemini가 사진(최대 4장)·기록·검색 결과를 읽어 정리합니다.
+- 검색은 Exa를 먼저 쓰고, Exa 키가 없거나 한도 초과·오류면 Tavily로 넘깁니다(`SEARCH_ORDER`로 순서 변경). Tag & Trace와 함께 쓰는 Tavily 크레딧을 아끼려는 순서입니다. 쓴 제공자는 결과 아래에 표시됩니다.
 - 직접 적은 칸은 고치지 않고 기록의 `ai` 칸에 따로 저장합니다. 기록을 고쳐도 남고, "다시 만들기"로 새로 만듭니다.
 - 문장마다 근거를 붙입니다: `[번호]` 검색 출처, `(사진)` 사진에서 확인, `(기록)` 내 기록, `(추정)` 확인 안 된 내용. 출처 제목·주소는 모델이 아니라 서버가 검색 결과에서 채우고, 답에 쓰인 번호만 남깁니다.
 
@@ -74,7 +75,9 @@ GitHub 저장소(jasonkim-news/vintage-archive)의 `main`에 올리면 Cloudflar
 |---|---|---|
 | `APP_PASSCODE` | 권장 | 접근 코드. 처음 접속하면 입력 화면이 뜨고, 기기마다 한 번만 넣으면 됩니다 |
 | `GEMINI_API_KEY` | AI 쓰려면 | https://aistudio.google.com 에서 발급 (Tag & Trace와 같은 키를 써도 됨) |
-| `TAVILY_API_KEY` | 선택 | 있으면 AI 부연 설명에 웹 검색 근거가 붙습니다 (1회 2크레딧) |
+| `EXA_API_KEY` | 선택 | https://dashboard.exa.ai 에서 발급. 웹 검색 1순위 (매달 무료 크레딧, 부연 설명 1회에 검색 2번) |
+| `TAVILY_API_KEY` | 선택 | 웹 검색 예비 (Exa가 없거나 실패할 때, 1회 2크레딧). 링크를 못 읽을 때 본문 읽기에도 씀 |
+| `SEARCH_ORDER` | 선택 | 검색 순서. 기본 `exa,tavily` |
 | `GEMINI_MODEL` | 선택 | 기본 `gemini-3.5-flash-lite` |
 | `GEMINI_FALLBACK_MODEL` | 선택 | 붐빌 때 번갈아 쓸 모델(쉼표로 여러 개) |
 

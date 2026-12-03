@@ -3,7 +3,7 @@
 import { json, fail, checkAccess } from './http.js';
 import { handleItems, handlePhotoUpload, handlePhotoGet } from './items.js';
 import { handleLink, handlePhotoImport } from './link.js';
-import { handleEnrich } from './enrich.js';
+import { handleEnrich, searchProviders } from './enrich.js';
 import { handleRestore } from './backup.js';
 import { geminiUsage } from './gemini-tally.js';
 
@@ -13,7 +13,8 @@ function config(env) {
     ready: Boolean(env.ARCHIVE),
     locked: Boolean(env.APP_PASSCODE),
     ai: Boolean(env.GEMINI_API_KEY),
-    search: Boolean(env.TAVILY_API_KEY),
+    search: searchProviders(env).length > 0,
+    searchProviders: searchProviders(env),
   });
 }
 

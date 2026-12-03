@@ -184,7 +184,7 @@ function aiSection(item, onDone) {
         h('ol', { class: 'src', start: '1' }, ai.sources.map((s) => h('li', { value: String(s.n) }, h('a', { href: s.url, target: '_blank', rel: 'noopener' }, s.title)))));
     }
     const when = new Date(ai.at || Date.now()).toLocaleDateString('ko-KR');
-    sec.append(h('p', { class: 'note' }, `${when} 작성 · [번호] 검색 출처, (사진) 사진에서 확인, (기록) 내 기록, (추정) 확인 안 된 내용${ai.searched ? '' : ' · 웹 검색 없이 작성'}`));
+    sec.append(h('p', { class: 'note' }, `${when} 작성 · [번호] 검색 출처, (사진) 사진에서 확인, (기록) 내 기록, (추정) 확인 안 된 내용${ai.searched ? (ai.searchedWith?.length ? ` · 검색 ${ai.searchedWith.map((n) => (n === 'exa' ? 'Exa' : 'Tavily')).join('·')}` : '') : ' · 웹 검색 없이 작성'}`));
   } else if (config.ai) {
     sec.append(h('p', { class: 'note' }, '사진과 기록을 바탕으로 브랜드 배경, 디테일, 연식 확인 포인트를 덧붙입니다. 직접 적은 칸은 그대로 둡니다.'));
   }
@@ -437,7 +437,7 @@ function showSettings() {
   app.replaceChildren(
     h('section', { class: 'sec' }, h('h2', null, '서버 상태'), h('ul', { class: 'list-plain' },
       h('li', null, h('span', null, 'AI 부연 설명 (Gemini)'), h('span', null, state(config.ai))),
-      h('li', null, h('span', null, '웹 검색 근거 (Tavily)'), h('span', null, state(config.search))),
+      h('li', null, h('span', null, '웹 검색 근거'), h('span', null, config.searchProviders?.length ? config.searchProviders.map((n) => (n === 'exa' ? 'Exa' : 'Tavily')).join(' → ') : '없음')),
       h('li', null, h('span', null, '접근 코드'), h('span', null, config.locked ? '걸려 있음' : '없음')))),
     h('section', { class: 'sec' }, h('h2', null, '백업'),
       h('p', { class: 'note', style: 'margin:0 0 10px' }, '기록과 사진을 파일 하나로 받아 둡니다. 되살리면 같은 기록은 백업 내용으로 바뀝니다.'),

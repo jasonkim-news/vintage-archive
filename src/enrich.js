@@ -1,6 +1,6 @@
 import { tallyGemini } from './gemini-tally.js';
 // AI 보강: 사용자가 넣은 기록과 사진을 바탕으로 부연 설명을 덧붙입니다.
-// 1) Tavily 키가 있으면 웹 검색 2회(2크레딧)로 근거를 모읍니다. 2) Gemini가 사진·기록·검색 결과를 읽고 JSON으로 정리합니다.
+// 1) 검색 키(Exa·Tavily)가 있으면 웹 검색 2회로 근거를 모읍니다. 2) Gemini가 사진·기록·검색 결과를 읽고 JSON으로 정리합니다.
 // 사용자가 적은 칸은 고치지 않고, 결과는 기록의 ai 칸에 따로 저장합니다.
 import { json, fail, readJson } from './http.js';
 import { loadRecord, saveRecord, readPhoto, RELIABILITY } from './items.js';
@@ -38,30 +38,73 @@ export function searchQueries(rec) {
   return [base, `${base} history details`];
 }
 
-async function tavilySearch(env, queries) {
-  if (!env.TAVILY_API_KEY || !queries.length) return [];
-  const results = await Promise.all(queries.map(async (query) => {
-    try {
+// 웹 검색 제공자. 키가 있는 것만 쓰고, SEARCH_ORDER 순서대로(기본: Exa 먼저, Tavily 예비) 시도합니다.
+// 앞 제공자가 한도 초과·키 오류·서버 오류로 실패하면 그 검색어는 다음 제공자로 넘깁니다.
+// 이렇게 하면 Exa 무료 크레딧을 먼저 쓰고, Tag & Trace와 함께 쓰는 Tavily 크레딧은 아껴 둡니다.
+const PROVIDERS = {
+  exa: {
+    key: (env) => env.EXA_API_KEY,
+    async search(env, query) {
+      const res = await fetch('https://api.exa.ai/search', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-api-key': env.EXA_API_KEY },
+        body: JSON.stringify({ query, type: 'fast', numResults: 5, contents: { highlights: { maxCharacters: 900 } } }),
+      });
+      if (!res.ok) throw new Error(`exa ${res.status}`);
+      const data = await res.json();
+      return (Array.isArray(data?.results) ? data.results : []).map((r) => ({
+        title: r.title, url: r.url,
+        content: Array.isArray(r.highlights) ? r.highlights.join(' … ') : String(r.text || r.summary || ''),
+      }));
+    },
+  },
+  tavily: {
+    key: (env) => env.TAVILY_API_KEY,
+    async search(env, query) {
       const res = await fetch('https://api.tavily.com/search', {
         method: 'POST',
         headers: { 'content-type': 'application/json', authorization: `Bearer ${env.TAVILY_API_KEY}` },
         body: JSON.stringify({ query, search_depth: 'basic', max_results: 5 }),
       });
-      if (!res.ok) return [];
+      if (!res.ok) throw new Error(`tavily ${res.status}`);
       const data = await res.json();
-      return Array.isArray(data?.results) ? data.results : [];
-    } catch { return []; }
-  }));
+      return (Array.isArray(data?.results) ? data.results : []).map((r) => ({ title: r.title, url: r.url, content: r.content }));
+    },
+  },
+};
+
+export function searchProviders(env) {
+  const order = String(env.SEARCH_ORDER || 'exa,tavily').split(',').map((s) => s.trim().toLowerCase());
+  for (const name of Object.keys(PROVIDERS)) if (!order.includes(name)) order.push(name);
+  return order.filter((name) => PROVIDERS[name] && PROVIDERS[name].key(env));
+}
+
+async function webSearch(env, queries) {
+  const providers = searchProviders(env);
+  if (!providers.length || !queries.length) return { sources: [], used: [] };
+  const down = new Set(); // 이번 요청에서 실패한 제공자는 다음 검색어에서 건너뜁니다
+  const used = [];
+  const results = [];
+  for (const query of queries) {
+    for (const name of providers) {
+      if (down.has(name)) continue;
+      try {
+        results.push(...await PROVIDERS[name].search(env, query));
+        if (!used.includes(name)) used.push(name);
+        break;
+      } catch { down.add(name); }
+    }
+  }
   const seen = new Set();
-  const out = [];
-  for (const r of results.flat()) {
+  const sources = [];
+  for (const r of results) {
     const url = String(r?.url || '');
     if (!url || seen.has(url)) continue;
     seen.add(url);
-    out.push({ n: out.length + 1, title: String(r.title || url).slice(0, 160), url, content: String(r.content || '').slice(0, 900) });
-    if (out.length >= 8) break;
+    sources.push({ n: sources.length + 1, title: String(r.title || url).slice(0, 160), url, content: String(r.content || '').slice(0, 900) });
+    if (sources.length >= 8) break;
   }
-  return out;
+  return { sources, used };
 }
 
 export function recordText(rec) {
@@ -149,8 +192,8 @@ export async function handleEnrich({ request, env }) {
   const text = recordText(rec);
   if (!text && !rec.photos?.length) return fail(400, '사진이나 내용을 먼저 넣어 주세요.');
 
-  const [sources, photos] = await Promise.all([
-    tavilySearch(env, searchQueries(rec)),
+  const [{ sources, used }, photos] = await Promise.all([
+    webSearch(env, searchQueries(rec)),
     Promise.all((rec.photos || []).slice(0, MAX_PHOTOS_TO_AI).map((p) => readPhoto(env, p))),
   ]);
 
@@ -168,6 +211,7 @@ export async function handleEnrich({ request, env }) {
   ai.at = Date.now();
   ai.model = answer.model;
   ai.searched = sources.length > 0;
+  ai.searchedWith = used;
 
   const fresh = (await loadRecord(env, rec.id)) || rec; // 보강하는 동안 고친 내용이 있으면 그것을 살립니다
   const saved = { ...fresh, ai };

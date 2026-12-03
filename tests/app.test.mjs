@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { route } from '../src/worker.js';
 import { parseListing, cleanLink, biggerImage, tidyLink } from '../src/link.js';
-import { parseAnswer, searchQueries } from '../src/enrich.js';
+import { parseAnswer, searchQueries, searchProviders } from '../src/enrich.js';
 
 let passed = 0;
 const test = async (name, fn) => { await fn(); passed++; console.log('ok -', name); };
@@ -173,6 +173,34 @@ await test('링크 읽기(사이트 흉내)', async () => {
     assert.equal(r.data.url, 'https://fruitsfamily.com/product/6jaz9');
     assert.ok(!r.data.url.includes('?'));
     assert.equal(r.data.images.length, 2);
+  } finally { globalThis.fetch = realFetch; }
+});
+
+await test('검색은 Exa 먼저, 실패하면 Tavily로 넘긴다', async () => {
+  assert.deepEqual(searchProviders({ EXA_API_KEY: 'e', TAVILY_API_KEY: 't' }), ['exa', 'tavily']);
+  assert.deepEqual(searchProviders({ TAVILY_API_KEY: 't' }), ['tavily']);
+  assert.deepEqual(searchProviders({ EXA_API_KEY: 'e', TAVILY_API_KEY: 't', SEARCH_ORDER: 'tavily,exa' }), ['tavily', 'exa']);
+  const e = env({ GEMINI_API_KEY: 'g', TAVILY_API_KEY: 't', EXA_API_KEY: 'x' });
+  const it = (await call(e, '/api/items', { method: 'POST', body: { title: 'LVC 501Z' } })).data.item;
+  const realFetch = globalThis.fetch;
+  const calls = [];
+  let exaOk = true;
+  globalThis.fetch = async (url) => {
+    const u = String(url);
+    if (u.includes('exa.ai')) { calls.push('exa'); return exaOk ? new Response(JSON.stringify({ results: [{ title: 'E', url: `https://e/${calls.length}`, highlights: ['h1', 'h2'] }] })) : new Response('{}', { status: 402 }); }
+    if (u.includes('tavily')) { calls.push('tavily'); return new Response(JSON.stringify({ results: [{ title: 'T', url: `https://t/${calls.length}`, content: 'c' }] })); }
+    return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: '{"summary":"s [1] [2]"}' }] } }] }));
+  };
+  try {
+    let r = await call(e, '/api/enrich', { method: 'POST', body: { id: it.id } });
+    assert.deepEqual(calls, ['exa', 'exa']);
+    assert.deepEqual(r.data.item.ai.searchedWith, ['exa']);
+    calls.length = 0; exaOk = false;
+    r = await call(e, '/api/enrich', { method: 'POST', body: { id: it.id } });
+    assert.deepEqual(calls, ['exa', 'tavily', 'tavily']); // Exa가 한 번 실패하면 남은 검색어는 바로 Tavily로
+    assert.deepEqual(r.data.item.ai.searchedWith, ['tavily']);
+    assert.equal(r.data.item.ai.sources.length, 2);
+    assert.deepEqual((await call(e, '/api/config')).data.searchProviders, ['exa', 'tavily']);
   } finally { globalThis.fetch = realFetch; }
 });
 

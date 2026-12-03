@@ -1,7 +1,7 @@
 // 서버 점검: node tests/app.test.mjs
 import assert from 'node:assert/strict';
 import { route } from '../src/worker.js';
-import { parseListing, cleanLink, biggerImage } from '../src/link.js';
+import { parseListing, cleanLink, biggerImage, tidyLink } from '../src/link.js';
 import { parseAnswer, searchQueries } from '../src/enrich.js';
 
 let passed = 0;
@@ -56,6 +56,12 @@ await test('JSON-LD가 없으면 og 태그로 읽는다', () => {
   assert.deepEqual(info.images, ['https://www.example.com/img/a.jpg']);
   assert.equal(info.description, '설명');
   assert.equal(info.source, 'example.com');
+});
+
+await test('링크의 추적용 꼬리를 뗀다', () => {
+  assert.equal(tidyLink('https://fruitsfamily.com/product/6jaz9?af_dp=x&shortlink=idvonmii&pid=af_app_invites'), 'https://fruitsfamily.com/product/6jaz9');
+  assert.equal(tidyLink('https://m.bunjang.co.kr/products/123?utm_source=a&original=1&fbclid=z'), 'https://m.bunjang.co.kr/products/123?original=1');
+  assert.equal(tidyLink('https://www.ebay.com/itm/1?hash=item&_trkparms=x'), 'https://www.ebay.com/itm/1?hash=item&_trkparms=x');
 });
 
 await test('내부 주소는 거절한다', () => {
@@ -160,11 +166,12 @@ await test('백업 되살리기는 아이디·사진·AI를 그대로 넣는다'
 await test('링크 읽기(사이트 흉내)', async () => {
   const e = env();
   const realFetch = globalThis.fetch;
-  globalThis.fetch = async () => { const r = new Response(FF_HTML, { headers: { 'content-type': 'text/html; charset=utf-8' } }); Object.defineProperty(r, 'url', { value: 'https://fruitsfamily.com/product/6jaz9' }); return r; };
+  globalThis.fetch = async () => { const r = new Response(FF_HTML, { headers: { 'content-type': 'text/html; charset=utf-8' } }); Object.defineProperty(r, 'url', { value: 'https://fruitsfamily.com/product/6jaz9?af_dp=x&shortlink=idvonmii' }); return r; };
   try {
     const r = await call(e, '/api/link', { method: 'POST', body: { url: 'https://fruitsfamilyapp.onelink.me/Agm2/idvonmii' } });
     assert.equal(r.status, 200);
     assert.equal(r.data.url, 'https://fruitsfamily.com/product/6jaz9');
+    assert.ok(!r.data.url.includes('?'));
     assert.equal(r.data.images.length, 2);
   } finally { globalThis.fetch = realFetch; }
 });

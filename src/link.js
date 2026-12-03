@@ -33,6 +33,19 @@ export function cleanLink(raw) {
   return u.toString();
 }
 
+// 저장할 링크에서 광고·추적용 꼬리를 뗍니다. 상품 페이지 주소만 쓰는 사이트는 물음표 뒤를 통째로 뗍니다.
+const QUERY_FREE_HOSTS = ['fruitsfamily.com', 'kream.co.kr', 'grailed.com', 'depop.com', 'vinted.com', 'jp.mercari.com'];
+const TRACKING = /^(utm_|af_|fbclid$|gclid$|igsh|igshid$|shortlink$|pid$|c$|deep_link_|source_caller$|onelink_id$|is_retargeting$|ref$|ref_$|share_|si$|_branch|mc_)/i;
+export function tidyLink(raw) {
+  let u;
+  try { u = new URL(raw); } catch { return raw; }
+  const host = u.hostname.toLowerCase().replace(/^www\./, '');
+  if (QUERY_FREE_HOSTS.some((h) => host === h || host.endsWith(`.${h}`))) u.search = '';
+  else for (const k of [...u.searchParams.keys()]) if (TRACKING.test(k)) u.searchParams.delete(k);
+  u.hash = '';
+  return u.toString();
+}
+
 export function decodeEntities(s) {
   return String(s || '')
     .replace(/&#x([0-9a-f]+);/gi, (_, h) => String.fromCodePoint(parseInt(h, 16)))
@@ -116,7 +129,7 @@ export function parseListing(html, pageUrl) {
     if (!images.includes(u)) images.push(u);
   }
   return {
-    url: pageUrl,
+    url: tidyLink(pageUrl),
     title,
     brand,
     price,
@@ -161,7 +174,7 @@ export async function handleLink({ request, env }) {
   if (!info || (!info.title && !info.images.length)) {
     const text = await tavilyText(env, url);
     if (!text) return fail(422, '이 링크는 읽지 못했습니다. 사진과 내용을 직접 넣어 주세요.');
-    info = { url, title: '', brand: '', price: '', availability: '', description: text, source: '', images: [], size: '' };
+    info = { url: tidyLink(url), title: '', brand: '', price: '', availability: '', description: text, source: '', images: [], size: '' };
   }
   return json(200, info);
 }

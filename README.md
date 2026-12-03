@@ -1,6 +1,8 @@
 # Bet Cave
 
-빈티지 아카이브 앱. (예전 이름: 빈티지 아카이브)
+빈티지 아카이브 앱. (예전 이름: 빈티지 아카이브) 주소: https://bet-cave.workishard.workers.dev
+
+Cloudflare Worker 이름은 `bet-cave`(2026-12 vintage-archive에서 변경). 저장 공간(KV)은 예전 것을 id로 고정해 그대로 씀. 백업 파일 안의 앱 표시(`vintage-archive`)는 예전 백업과 호환되도록 그대로 둠.
 
 빈티지 매물·소장품을 사진과 함께 기록해 두는 개인용 웹 앱(PWA)입니다.
 판매 링크를 붙여 넣으면 제목·가격·사진을 읽어 오고, 직접 넣은 기록과 사진을 바탕으로 AI가 부연 설명(배경·디테일·연식 확인 포인트)을 덧붙입니다.
@@ -70,7 +72,7 @@ GitHub 저장소(jasonkim-news/vintage-archive)의 `main`에 올리면 Cloudflar
 서버는 미국에 고정해 둡니다(`wrangler.jsonc`의 `placement`). Gemini가 일부 지역(홍콩 등)의 요청을 거부하기 때문입니다.
 저장소 ARCHIVE는 `wrangler.jsonc`에 id를 적지 않아서 처음 배포할 때 Cloudflare가 자동으로 만듭니다.
 
-비밀값은 Cloudflare 대시보드 → vintage-archive → Settings → Variables and Secrets에 **Secret**으로 넣습니다.
+비밀값은 Cloudflare 대시보드 → bet-cave(예전 이름 vintage-archive) → Settings → Variables and Secrets에 **Secret**으로 넣습니다.
 
 | 이름 | 필수 | 설명 |
 |---|---|---|

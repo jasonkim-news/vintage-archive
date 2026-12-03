@@ -1,5 +1,5 @@
 {
-  "name": "vintage-archive",
+  "name": "bet-cave",
   "main": "src/worker.js",
   "compatibility_date": "2025-09-01",
   // 서버를 미국에 고정합니다. Gemini가 일부 지역(홍콩 등)의 요청을 "User location is not supported"로 거부하기 때문입니다. (Tag & Trace와 같음)
@@ -9,8 +9,9 @@
     "binding": "ASSETS",
     "run_worker_first": ["/api/*"]
   },
-  // 기록·사진 저장소. id를 적지 않으면 배포할 때 Cloudflare가 자동으로 만듭니다.
+  // 기록·사진 저장소. Worker 이름을 vintage-archive에서 bet-cave로 바꾸면서, 기존 저장 공간을 그대로 쓰도록 id를 고정했습니다.
+  // (id를 빼면 새 이름으로 빈 저장 공간이 새로 생깁니다)
   "kv_namespaces": [
-    { "binding": "ARCHIVE" }
+    { "binding": "ARCHIVE", "id": "540e3b3587e74a5e8193595daa8c74b5" }
   ]
 }

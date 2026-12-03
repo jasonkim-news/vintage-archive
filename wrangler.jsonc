@@ -2,6 +2,8 @@
   "name": "vintage-archive",
   "main": "src/worker.js",
   "compatibility_date": "2025-09-01",
+  // 서버를 미국에 고정합니다. Gemini가 일부 지역(홍콩 등)의 요청을 "User location is not supported"로 거부하기 때문입니다. (Tag & Trace와 같음)
+  "placement": { "region": "gcp:us-east4" },
   "assets": {
     "directory": "./public",
     "binding": "ASSETS",

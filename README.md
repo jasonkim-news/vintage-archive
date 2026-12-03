@@ -67,6 +67,7 @@ wrangler.jsonc          배포 설정 (이름, 정적 파일, 저장소 ARCHIVE)
 ## 배포
 
 GitHub 저장소(jasonkim-news/vintage-archive)의 `main`에 올리면 Cloudflare가 자동으로 빌드·배포합니다(Workers Builds).
+서버는 미국에 고정해 둡니다(`wrangler.jsonc`의 `placement`). Gemini가 일부 지역(홍콩 등)의 요청을 거부하기 때문입니다.
 저장소 ARCHIVE는 `wrangler.jsonc`에 id를 적지 않아서 처음 배포할 때 Cloudflare가 자동으로 만듭니다.
 
 비밀값은 Cloudflare 대시보드 → vintage-archive → Settings → Variables and Secrets에 **Secret**으로 넣습니다.

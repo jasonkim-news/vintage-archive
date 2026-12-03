@@ -1,35 +1,35 @@
-// Bet Cave(빈티지 아카이브) 화면. 주소 뒤 #/ 로 화면을 나눕니다.
-//   #/            목록(사진 카드 2열, 검색, 신뢰도 걸러 보기)
-//   #/item/<id>   상세(사진 넘겨 보기, 기록, AI 부연 설명)
-//   #/new         새 기록   #/edit/<id> 기록 고치기   #/settings 설정·백업
+// Bet Cave 화면 — "올드 케이브 장부" 디자인. 주소 뒤 #/ 로 화면을 나눕니다.
+//   #/            아카이브(가죽 패치 로고, 사진 카드 2열, 검색, 신뢰도 걸러 보기)
+//   #/item/<id>   상세(사진, 브랜드/모델명/품목, 행택 정보 칸, FIELD NOTE = AI 부연 설명)
+//   #/new         새 구매 기록   #/edit/<id> 기록 고치기
+//   #/ledger      구매 장부(합계, 달별, 브랜드·구매처·품목별, 신뢰도)
+//   #/settings    설정·백업(장부 화면 오른쪽 위 톱니바퀴)
+// 기록 이름은 세 칸으로 통일합니다: 브랜드 / 모델명·연식 / 품목. Lot 번호는 서버가 들인 순서대로 붙입니다.
 'use strict';
 
 const RELIABILITY = ['높음', '중간', '중간 이하', '낮음'];
 const CODE_KEY = 'va-code';
 const app = document.getElementById('app');
-const backBtn = document.getElementById('back');
-const topRight = document.getElementById('top-right');
-const titleEl = document.getElementById('title');
+const tabbar = document.getElementById('tabbar');
 
 let config = { ready: true, locked: false, ai: false, search: false };
 let listCache = null; // 목록은 한 번 받아 두고 저장·삭제 때 새로 받습니다
 const listState = { q: '', r: '' };
+const ledgerState = { year: null, by: 'brand' };
 
 // ---------- 작은 도우미 ----------
 const ICONS = {
   back: '<path d="M15 5l-7 7 7 7"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
-  gear: '<circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>',
-  edit: '<path d="M4 20h4L19 9l-4-4L4 16v4z"/><path d="M13.5 6.5l4 4"/>',
-  image: '<rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="10" r="1.8"/><path d="M21 16l-5-5-9 9"/>',
-  spark: '<path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/>',
-  link: '<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>',
+  search: '<circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5"/>',
+  gear: '<circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M5.6 18.4l2.1-2.1M16.3 7.7l2.1-2.1"/>',
+  image: '<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="1.8"/><path d="M21 16l-5-5-9 9"/>',
   x: '<path d="M6 6l12 12M18 6L6 18"/>',
 };
-const icon = (name, size = 20) => {
+const icon = (name, size = 20, sw = 1.8) => {
   const s = document.createElement('span');
   s.style.display = 'inline-flex';
-  s.innerHTML = `<svg viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name] || ''}</svg>`;
+  s.innerHTML = `<svg viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" stroke="currentColor" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name] || ''}</svg>`;
   return s;
 };
 
@@ -44,13 +44,17 @@ function h(tag, attrs, ...kids) {
     else el.setAttribute(k, v === true ? '' : v);
   }
   for (const kid of kids.flat()) {
-    if (kid == null || kid === false) continue;
+    if (kid == null || kid === false || kid === '') continue;
     el.append(kid instanceof Node ? kid : document.createTextNode(String(kid)));
   }
   return el;
 }
 const photoUrl = (id) => `/api/photo/${encodeURIComponent(id)}`;
-const relClass = (r) => `pill r-${String(r).replace(/\s+/g, '-')}`;
+const lotText = (n) => `Lot ${String(n || 0).padStart(4, '0')}`;
+const won = (n) => (n == null ? '' : `${Math.round(n).toLocaleString('ko-KR')}원`);
+const shortDate = (d) => (d ? d.slice(2).replace(/-/g, '.') : '');
+const shopName = (s) => String(s || '').split(/[,(·]/)[0].trim();
+const today = () => new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10);
 
 let toastTimer;
 function toast(msg, ms = 2600) {
@@ -61,12 +65,19 @@ function toast(msg, ms = 2600) {
   toastTimer = setTimeout(() => { t.hidden = true; }, ms);
 }
 
-function setTop({ title = 'Bet Cave', back = null, right = [] } = {}) {
-  titleEl.firstElementChild.textContent = title;
-  backBtn.hidden = !back;
-  backBtn.replaceChildren(icon('back'));
-  backBtn.onclick = back;
-  topRight.replaceChildren(...right);
+// 하단 메뉴: 아카이브·장부 화면에서만 보입니다.
+function setTab(name) {
+  tabbar.hidden = !name;
+  for (const a of tabbar.querySelectorAll('[data-tab]')) {
+    if (a.dataset.tab === name) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
+  }
+}
+
+function topBar({ back, title, center, right } = {}) {
+  return h('header', { class: 'bar-top' },
+    h('button', { type: 'button', class: 'iconbtn', 'aria-label': '뒤로', onclick: back || (() => history.back()) }, icon('back')),
+    center || h('h1', null, title || ''),
+    right || h('span', { class: 'iconbtn', 'aria-hidden': 'true' }));
 }
 
 async function api(path, { method = 'GET', body, raw, type } = {}) {
@@ -89,72 +100,124 @@ async function loadList(force = false) {
   return listCache;
 }
 
+// ---------- 가죽 패치 로고 ----------
+// 리바이스 허리 패치를 오마주한 Bet Cave 패치(독자 그림: 동굴과 박쥐). 고정된 SVG라 innerHTML로 넣습니다.
+const PATCH_SVG = `<svg viewBox="0 0 350 170" role="img" aria-label="Bet Cave Archives 가죽 패치">
+<defs>
+<radialGradient id="pe" cx="50%" cy="48%" r="62%"><stop offset="55%" stop-color="#3B200C" stop-opacity="0"/><stop offset="100%" stop-color="#3B200C" stop-opacity=".38"/></radialGradient>
+<filter id="pg" x="0" y="0" width="100%" height="100%"><feTurbulence type="fractalNoise" baseFrequency=".9" numOctaves="3" seed="7"/><feColorMatrix values="0 0 0 0 .22  0 0 0 0 .12  0 0 0 0 .05  0 0 0 .32 -.08"/></filter>
+<filter id="pc" x="0" y="0" width="100%" height="100%"><feTurbulence type="fractalNoise" baseFrequency=".018 .06" numOctaves="2" seed="11"/><feColorMatrix values="0 0 0 0 .25  0 0 0 0 .14  0 0 0 0 .06  0 0 0 .6 -.32"/></filter>
+<filter id="pi" x="-5%" y="-5%" width="110%" height="110%"><feTurbulence type="fractalNoise" baseFrequency=".05" numOctaves="2" seed="3" result="n"/><feDisplacementMap in="SourceGraphic" in2="n" scale=".8" result="d"/><feTurbulence type="fractalNoise" baseFrequency="1.1" numOctaves="1" seed="5" result="s"/><feColorMatrix in="s" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 -1.4 2.1" result="m"/><feComposite in="d" in2="m" operator="in"/></filter>
+<clipPath id="ph"><path d="M7 9 C60 5 120 8 175 6 C235 4 290 8 344 7 C346 40 343 90 345 128 C344 145 346 155 343 164 C280 166 220 163 175 165 C120 167 60 164 6 165 C4 140 7 100 5 70 C4 45 6 25 7 9 Z"/></clipPath>
+<path id="pa" d="M36 50 Q175 14 314 50"/>
+<path id="pb" d="M0 2 C-4 -2 -10 -8 -30 -6 C-24 -2 -24 2 -20 6 C-16 3 -12 4 -10 8 C-7 5 -4 6 -2 9 L0 6 L2 9 C4 6 7 5 10 8 C12 4 16 3 20 6 C24 2 24 -2 30 -6 C10 -8 4 -2 0 2 Z M-3 0 L-4.5 -6 L-1.5 -3 L1.5 -3 L4.5 -6 L3 0 C2 3 -2 3 -3 0 Z"/>
+</defs>
+<g transform="rotate(-0.8 175 85)">
+<g clip-path="url(#ph)"><rect width="350" height="170" fill="#C99D6A"/><rect width="350" height="170" filter="url(#pc)"/><rect width="350" height="170" filter="url(#pg)"/><rect width="350" height="170" fill="url(#pe)"/></g>
+<path d="M15 16 C80 13 130 15 175 14 C230 12 285 15 336 15 C338 50 336 110 337 156 C280 158 220 156 175 157 C120 159 70 157 14 157 C13 120 15 60 15 16 Z" fill="none" stroke="#4A2A12" stroke-width="1.6" stroke-dasharray="5 3.6"/>
+<g filter="url(#pi)" fill="#6B1810">
+<text font-family="'Old Standard TT',serif" font-weight="700" font-size="22" letter-spacing=".6" text-anchor="middle"><textPath href="#pa" startOffset="50%">BET CAVE ARCHIVES</textPath></text>
+<path d="M120 58 L230 58 L240 66 L230 74 L120 74 L110 66 Z" fill="none" stroke="#6B1810" stroke-width="1.8"/>
+<path d="M110 66 L96 59 L100 66 L96 73 Z M240 66 L254 59 L250 66 L254 73 Z"/>
+<text x="175" y="70.5" text-anchor="middle" font-family="'IM Fell English SC',serif" font-size="12.5" letter-spacing="3">ORIGINAL</text>
+<text x="52" y="104" text-anchor="middle" font-family="'IM Fell English SC',serif" font-size="11" letter-spacing="1.2">BOUGHT</text>
+<text x="300" y="104" text-anchor="middle" font-family="'IM Fell English SC',serif" font-size="11" letter-spacing="1.2">KEPT</text>
+<g transform="translate(175 100)">
+<path d="M-62 26 C-58 4 -44 -14 -22 -20 C-6 -25 10 -24 26 -18 C46 -10 58 6 62 26 Z"/>
+<path d="M-34 26 C-32 10 -20 -2 0 -3 C20 -2 32 10 34 26 Z" fill="#C99D6A"/>
+<path d="M-30 12 L-26 19 L-23 10 L-18 18 L-13 6 L-9 15 L-4 4 L0 13 L5 4 L9 15 L14 6 L18 17 L23 9 L27 18 L31 12 C26 2 14 -3 0 -3 C-14 -3 -26 2 -30 12 Z"/>
+<use href="#pb" transform="translate(0 12) scale(.42)"/><use href="#pb" transform="translate(-84 -8) scale(.36) rotate(-14)"/><use href="#pb" transform="translate(84 -12) scale(.3) rotate(12)"/><use href="#pb" transform="translate(50 -25) scale(.22) rotate(-6)"/>
+<path d="M-78 26 L78 26" stroke="#6B1810" stroke-width="1.6"/>
+</g>
+<text x="175" y="142" text-anchor="middle" font-family="'IM Fell English',serif" font-style="italic" font-size="15">Every Piece Recorded</text>
+</g>
+<g filter="url(#pi)" fill="#22140A">
+<text x="50" y="154" text-anchor="end" font-family="'IM Fell English SC',serif" font-size="11" fill="#6B1810">LOT</text>
+<text x="54" y="154" font-family="'Special Elite',monospace" font-size="13" transform="rotate(-1.5 54 154)">0001</text>
+<text x="240" y="154" font-family="'Special Elite',monospace" font-size="12" transform="rotate(1 240 154)">ACQ. 2026</text>
+</g>
+</g>
+</svg>`;
+function patch() {
+  const d = document.createElement('div');
+  d.className = 'brand';
+  d.innerHTML = PATCH_SVG;
+  return d;
+}
+const selvedge = () => h('div', { class: 'selvedge', 'aria-hidden': 'true' });
+
 // ---------- 잠금 ----------
 function showLock() {
-  setTop({ title: 'Bet Cave' });
-  const input = h('input', { type: 'password', inputmode: 'text', autocomplete: 'current-password', placeholder: '접근 코드' });
+  setTab(null);
+  const input = h('input', { type: 'password', autocomplete: 'current-password', placeholder: '접근 코드', 'aria-label': '접근 코드' });
   const status = h('p', { class: 'status' });
   const go = async () => {
     localStorage.setItem(CODE_KEY, input.value.trim());
-    try {
-      await api('/api/check');
-      route();
-    } catch (e) { status.textContent = '코드가 맞지 않습니다.'; status.className = 'status err'; }
+    try { await api('/api/check'); route(); }
+    catch { status.textContent = '코드가 맞지 않습니다.'; status.className = 'status err'; }
   };
   input.addEventListener('keydown', (e) => { if (e.key === 'Enter') go(); });
-  app.replaceChildren(h('div', { class: 'lock' },
-    h('h2', null, '접근 코드'), h('p', null, '처음 한 번만 넣으면 이 기기에서 기억합니다.'),
+  app.replaceChildren(h('div', { class: 'lock' }, patch(),
+    h('p', null, '처음 한 번만 넣으면 이 기기에서 기억합니다.'),
     input, h('button', { class: 'btn primary wide', onclick: go }, '들어가기'), status));
   setTimeout(() => input.focus(), 50);
 }
 
-// ---------- 목록 ----------
-async function showList() {
-  setTop({ right: [h('a', { class: 'iconbtn', href: '#/settings', 'aria-label': '설정' }, icon('gear'))] });
-  app.replaceChildren(h('p', { class: 'count' }, '불러오는 중…'));
-  let items;
-  try { items = await loadList(); } catch (e) { app.replaceChildren(h('p', { class: 'status err' }, e.message)); return; }
+// ---------- 아카이브(목록) ----------
+function card(it) {
+  return h('a', { class: 'card', href: `#/item/${it.id}` },
+    h('div', { class: 'ph' }, it.cover ? h('img', { src: photoUrl(it.cover), alt: '', loading: 'lazy' }) : icon('image', 28)),
+    h('span', { class: 'lot' }, lotText(it.lot)),
+    h('div', { class: 'body' },
+      h('span', { class: 'b' }, it.brand || '브랜드 미입력'),
+      h('span', { class: 'm' }, it.model || '(모델명 없음)'),
+      h('span', { class: 'k' }, h('span', null, it.category || shortDate(it.date)), it.reliability ? h('span', { class: 'rel' }, it.reliability) : null)));
+}
 
-  const search = h('input', { type: 'search', placeholder: '제품명·브랜드 검색', value: listState.q });
+async function showList() {
+  setTab('list');
+  const top = [patch(), selvedge()];
+  app.replaceChildren(...top, h('p', { class: 'count' }, '불러오는 중…'));
+  let items;
+  try { items = await loadList(); } catch (e) { app.replaceChildren(...top, h('p', { class: 'count status err' }, e.message)); return; }
+
+  const search = h('input', { type: 'search', placeholder: 'Lot 번호·브랜드·모델명', value: listState.q, 'aria-label': '검색' });
   const chips = h('div', { class: 'chips' });
   const count = h('p', { class: 'count' });
   const grid = h('div', { class: 'grid' });
-  const fab = h('a', { class: 'fab', href: '#/new' }, icon('plus', 22), '새 기록');
+  const nextLot = Math.max(0, ...items.map((it) => it.lot || 0)) + 1;
 
   const draw = () => {
-    const q = listState.q.trim().toLowerCase();
-    const shown = items.filter((it) => (!listState.r || it.reliability === listState.r) && (!q || `${it.title} ${it.brand || ''}`.toLowerCase().includes(q)));
+    const q = listState.q.trim().toLowerCase().replace(/^lot\s*/, '');
+    const shown = items.filter((it) => (!listState.r || it.reliability === listState.r)
+      && (!q || `${it.brand} ${it.model} ${it.category} ${String(it.lot).padStart(4, '0')}`.toLowerCase().includes(q)))
+      .sort((a, b) => (b.lot || 0) - (a.lot || 0));
     chips.replaceChildren(...['', ...RELIABILITY].map((r) => h('button', {
-      class: 'chip', 'aria-pressed': String(listState.r === r),
-      onclick: () => { listState.r = r; draw(); },
+      type: 'button', class: 'chip', 'aria-pressed': String(listState.r === r), onclick: () => { listState.r = r; draw(); },
     }, r || '전체')));
-    count.textContent = items.length ? `${shown.length}건` : '';
-    if (!items.length) {
-      app.replaceChildren(h('div', { class: 'empty' }, h('p', null, '아직 기록이 없습니다.'), h('a', { class: 'btn primary', href: '#/new' }, icon('plus'), '첫 기록 넣기')));
-      return;
-    }
-    grid.replaceChildren(...shown.map((it) => h('a', { class: 'card', href: `#/item/${it.id}` },
-      h('div', { class: 'ph' }, it.cover ? h('img', { src: photoUrl(it.cover), alt: '', loading: 'lazy' }) : icon('image', 28)),
-      h('div', { class: 'body' },
-        h('div', { class: 't' }, it.title || '(제목 없음)'),
-        h('div', { class: 'm' }, it.date, it.reliability ? h('span', { class: relClass(it.reliability) }, it.reliability) : null,
-          it.ai ? h('span', { class: 'ai-mark', title: 'AI 부연 설명 있음' }, icon('spark', 13), 'AI') : null)))));
+    count.textContent = q || listState.r ? `${shown.length}점` : '';
+    const empty = h('a', { class: 'empty-card', href: '#/new' },
+      h('div', { class: 'ph' }, lotText(nextLot)), h('div', { class: 'body' }, '다음 구매'));
+    grid.replaceChildren(...shown.map(card), (q || listState.r) ? null : empty);
   };
   search.addEventListener('input', () => { listState.q = search.value; draw(); });
-  app.replaceChildren(h('div', { class: 'search' }, search), chips, count, grid, fab);
+  app.replaceChildren(...top,
+    h('div', { class: 'tools' }, h('label', { class: 'search' }, icon('search', 16), search), chips),
+    count, grid);
   draw();
 }
 
 // ---------- 상세 ----------
-function aiSection(item, onDone) {
-  const sec = h('section', { class: 'sec ai' });
-  const btn = h('button', { class: 'btn', disabled: !config.ai }, icon('spark', 18), item.ai ? '다시 만들기' : '부연 설명 만들기');
+function fieldNote(item, onDone) {
+  const sec = h('section', { class: 'note' });
+  const label = () => (item.ai ? '다시 만들기' : '만들기');
+  const btn = h('button', { type: 'button', class: 'btn small', disabled: !config.ai }, label());
   const status = h('p', { class: 'status' });
   btn.addEventListener('click', async () => {
     btn.disabled = true;
-    btn.replaceChildren(h('span', { class: 'spinner' }), '만드는 중');
+    btn.replaceChildren(h('span', { class: 'spinner' }), '쓰는 중');
     status.className = 'status';
-    status.textContent = config.search ? '웹 검색으로 근거를 찾고 사진을 읽는 중입니다. 30초쯤 걸립니다.' : '사진과 기록을 읽는 중입니다.';
+    status.textContent = config.search ? '웹에서 근거를 찾고 사진을 읽는 중입니다. 30초쯤 걸립니다.' : '사진과 기록을 읽는 중입니다.';
     try {
       const { item: saved } = await api('/api/enrich', { method: 'POST', body: { id: item.id } });
       listCache = null;
@@ -163,67 +226,76 @@ function aiSection(item, onDone) {
       status.className = 'status err';
       status.textContent = e.message;
       btn.disabled = false;
-      btn.replaceChildren(icon('spark', 18), item.ai ? '다시 만들기' : '부연 설명 만들기');
+      btn.replaceChildren(label());
     }
   });
-  const head = h('div', { class: 'ai-head' }, h('h2', null, 'AI 부연 설명'), btn);
-  sec.append(head);
-  if (!config.ai) sec.append(h('p', { class: 'note' }, '서버에 Gemini 키를 넣으면 쓸 수 있습니다.'));
+  sec.append(h('div', { class: 'note-head' }, h('h3', null, 'FIELD NOTE'), btn));
   const ai = item.ai;
+  if (!config.ai) sec.append(h('p', { class: 'fine' }, '서버에 Gemini 키를 넣으면 쓸 수 있습니다.'));
   if (ai) {
     if (ai.summary) sec.append(h('p', null, ai.summary));
-    if (ai.background) sec.append(h('div', { class: 'ai-sub' }, '배경'), h('p', null, ai.background));
-    const list = (label, arr) => (arr && arr.length ? [h('div', { class: 'ai-sub' }, label), h('ul', null, arr.map((x) => h('li', null, x)))] : []);
+    if (ai.background) sec.append(h('div', { class: 'sub' }, '배경'), h('p', null, ai.background));
+    const list = (title, arr) => (arr && arr.length ? [h('div', { class: 'sub' }, title), h('ul', null, arr.map((x) => h('li', null, x)))] : []);
     sec.append(...list('디테일', ai.details), ...list('연식·진품 확인 포인트', ai.dating), ...list('더 확인할 것', ai.checks));
-    if (ai.reliability?.level) {
-      sec.append(h('div', { class: 'ai-sub' }, 'AI가 본 신뢰도'),
-        h('p', null, h('span', { class: relClass(ai.reliability.level) }, ai.reliability.level), ' ', ai.reliability.reason || ''));
-    }
+    if (ai.reliability?.level) sec.append(h('div', { class: 'sub' }, `AI가 본 신뢰도 · ${ai.reliability.level}`), ai.reliability.reason ? h('p', null, ai.reliability.reason) : null);
     if (ai.sources?.length) {
-      sec.append(h('div', { class: 'ai-sub' }, '출처'),
-        h('ol', { class: 'src', start: '1' }, ai.sources.map((s) => h('li', { value: String(s.n) }, h('a', { href: s.url, target: '_blank', rel: 'noopener' }, s.title)))));
+      sec.append(h('div', { class: 'sub' }, '출처'),
+        h('ol', { class: 'src' }, ai.sources.map((s) => h('li', { value: String(s.n) }, h('a', { href: s.url, target: '_blank', rel: 'noopener' }, s.title)))));
     }
-    const when = new Date(ai.at || Date.now()).toLocaleDateString('ko-KR');
-    sec.append(h('p', { class: 'note' }, `${when} 작성 · [번호] 검색 출처, (사진) 사진에서 확인, (기록) 내 기록, (추정) 확인 안 된 내용${ai.searched ? (ai.searchedWith?.length ? ` · 검색 ${ai.searchedWith.map((n) => (n === 'exa' ? 'Exa' : 'Tavily')).join('·')}` : '') : ' · 웹 검색 없이 작성'}`));
+    const by = ai.searchedWith?.length ? ` · 검색 ${ai.searchedWith.map((n) => (n === 'exa' ? 'Exa' : 'Tavily')).join('·')}` : (ai.searched ? '' : ' · 웹 검색 없이 작성');
+    sec.append(h('p', { class: 'fine' }, `${new Date(ai.at || Date.now()).toLocaleDateString('ko-KR')} 작성${by} · [번호] 출처, (사진) 사진에서 확인, (기록) 내 기록, (추정) 확인 안 된 내용`));
   } else if (config.ai) {
-    sec.append(h('p', { class: 'note' }, '사진과 기록을 바탕으로 브랜드 배경, 디테일, 연식 확인 포인트를 덧붙입니다. 직접 적은 칸은 그대로 둡니다.'));
+    sec.append(h('p', { class: 'fine' }, '사진과 기록을 읽고 브랜드 배경, 디테일, 연식 확인 포인트를 덧붙입니다. 직접 적은 칸은 그대로 둡니다.'));
   }
   sec.append(status);
   return sec;
 }
 
 async function showItem(id, { enrichNow = false } = {}) {
-  setTop({ title: '기록', back: () => { location.hash = '#/'; } });
-  app.replaceChildren(h('p', { class: 'count' }, '불러오는 중…'));
+  setTab(null);
+  app.replaceChildren(topBar({ back: () => { location.hash = '#/'; } }), h('p', { class: 'count' }, '불러오는 중…'));
   let item;
-  try { item = (await api(`/api/items/${id}`)).item; } catch (e) { app.replaceChildren(h('p', { class: 'status err' }, e.message)); return; }
-  setTop({ title: '기록', back: () => { location.hash = '#/'; }, right: [h('a', { class: 'iconbtn', href: `#/edit/${id}` }, icon('edit', 18), '편집')] });
+  try { item = (await api(`/api/items/${id}`)).item; } catch (e) { app.replaceChildren(topBar({ back: () => { location.hash = '#/'; } }), h('p', { class: 'count status err' }, e.message)); return; }
 
   const render = (it) => {
-    const parts = [];
+    const parts = [topBar({
+      back: () => { location.hash = '#/'; },
+      center: h('span', { class: 'lot big' }, lotText(it.lot)),
+      right: h('a', { class: 'iconbtn', href: `#/edit/${it.id}` }, '편집'),
+    })];
     if (it.photos.length) {
-      const gal = h('div', { class: 'gallery' }, it.photos.map((p) => h('img', { src: photoUrl(p), alt: '', loading: 'lazy' })));
-      const gc = h('p', { class: 'gcount' }, `1 / ${it.photos.length}`);
-      gal.addEventListener('scroll', () => { gc.textContent = `${Math.round(gal.scrollLeft / gal.clientWidth) + 1} / ${it.photos.length}`; }, { passive: true });
-      parts.push(gal, gc);
+      const gal = h('div', { class: 'gallery' }, it.photos.map((p, i) => h('img', { src: photoUrl(p), alt: `사진 ${i + 1}`, loading: i ? 'lazy' : 'eager' })));
+      const n = h('span', { class: 'n' }, `1 / ${it.photos.length}`);
+      const thumbs = it.photos.map((p, i) => h('button', {
+        type: 'button', 'aria-label': `사진 ${i + 1}`, 'aria-current': String(i === 0),
+        onclick: () => gal.scrollTo({ left: i * gal.clientWidth, behavior: 'smooth' }),
+      }, h('img', { src: photoUrl(p), alt: '', loading: 'lazy' })));
+      gal.addEventListener('scroll', () => {
+        const i = Math.round(gal.scrollLeft / gal.clientWidth);
+        n.textContent = `${i + 1} / ${it.photos.length}`;
+        thumbs.forEach((b, j) => b.setAttribute('aria-current', String(i === j)));
+      }, { passive: true });
+      parts.push(h('div', { class: 'frame' }, gal, it.photos.length > 1 ? h('div', { class: 'thumbs' }, thumbs, n) : null));
     }
-    parts.push(h('div', { class: 'd-title' }, it.title || '(제목 없음)'));
-    parts.push(h('div', { class: 'd-meta' },
-      h('span', null, it.date),
-      it.brand ? h('span', null, it.brand) : null,
-      it.price ? h('span', null, it.price) : null,
-      it.reliability ? h('span', { class: relClass(it.reliability) }, `신뢰도 ${it.reliability}`) : null));
-    const sec = (label, text) => (text ? h('section', { class: 'sec' }, h('h2', null, label), h('p', null, text)) : null);
-    parts.push(sec('원문 출처', it.source));
-    if (it.link) parts.push(h('section', { class: 'sec' }, h('h2', null, '링크'), h('a', { href: it.link, target: '_blank', rel: 'noopener', style: 'word-break:break-all' }, it.link)));
-    parts.push(sec('핵심 특징', it.features), sec('확인 필요 사항', it.checks), sec('메모', it.memo));
-    const aiSec = aiSection(it, (saved) => { item = saved; render(saved); toast('부연 설명을 붙였습니다.'); });
-    parts.push(aiSec);
+    parts.push(h('div', { class: 'name' },
+      it.brand ? h('span', { class: 'b' }, it.brand) : null,
+      h('h2', null, it.model || it.title || '(모델명 없음)'),
+      it.category ? h('span', { class: 'k' }, it.category) : null));
+    const facts = [['구매일', shortDate(it.date)], ['구매가', it.cost != null ? won(it.cost) : it.price], ['구매처', shopName(it.source)],
+      ['사이즈', it.size], ['생산', it.origin], ['신뢰도', it.reliability]].filter(([, v]) => v);
+    if (facts.length) parts.push(h('div', { class: 'tag' }, h('dl', null, facts.map(([k, v]) => h('div', null, h('dt', null, k), h('dd', { style: k === '신뢰도' ? 'color:#A8322B;font-weight:800' : null }, v))))));
+    const sec = (label, text) => (text ? h('section', { class: 'sec' }, h('h3', null, label), h('p', null, text)) : null);
+    parts.push(sec('핵심 특징', it.features), sec('확인 필요 사항', it.checks));
+    if (it.source && it.source !== shopName(it.source)) parts.push(sec('구매 정보', it.source));
+    if (it.link) parts.push(h('section', { class: 'sec' }, h('h3', null, '링크'), h('a', { href: it.link, target: '_blank', rel: 'noopener' }, it.link)));
+    parts.push(sec('메모', it.memo));
+    const note = fieldNote(it, (saved) => { item = saved; render(saved); toast('FIELD NOTE를 붙였습니다.'); });
+    parts.push(note);
     app.replaceChildren(...parts.filter(Boolean));
-    return aiSec;
+    return note;
   };
-  const aiSec = render(item);
-  if (enrichNow && config.ai) aiSec.querySelector('.btn')?.click();
+  const note = render(item);
+  if (enrichNow && config.ai) note.querySelector('.btn')?.click();
 }
 
 // ---------- 입력·편집 ----------
@@ -239,29 +311,37 @@ async function resizePhoto(file) {
   return new Promise((r) => c.toBlob(r, 'image/jpeg', 0.86));
 }
 
+// "200,000원", "20만" 같은 글에서 원 단위 숫자를 꺼냅니다.
+function parseCost(text) {
+  const t = String(text || '');
+  if (/[$€£¥]|달러|엔|USD|JPY/i.test(t)) return '';
+  const m = /(\d[\d,]*)\s*(만)?/.exec(t);
+  if (!m) return '';
+  const n = Number(m[1].replace(/,/g, ''));
+  return Number.isFinite(n) ? String(m[2] ? n * 10000 : n) : '';
+}
+
 async function showEdit(id) {
+  setTab(null);
   const isNew = !id;
-  setTop({ title: isNew ? '새 기록' : '기록 고치기', back: () => { history.length > 1 ? history.back() : (location.hash = '#/'); } });
-  let item = { date: new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10), title: '', brand: '', price: '', source: '', link: '', features: '', reliability: '', checks: '', memo: '', photos: [] };
+  const goBack = () => { location.hash = isNew ? '#/' : `#/item/${id}`; };
+  let item = { date: today(), brand: '', model: '', category: '', size: '', origin: '', cost: null, price: '', source: '', link: '', features: '', reliability: '', checks: '', memo: '', photos: [] };
   if (!isNew) {
-    try { item = (await api(`/api/items/${id}`)).item; } catch (e) { app.replaceChildren(h('p', { class: 'status err' }, e.message)); return; }
+    try { item = (await api(`/api/items/${id}`)).item; } catch (e) { app.replaceChildren(topBar({ back: goBack, title: '기록 고치기' }), h('p', { class: 'count status err' }, e.message)); return; }
   }
-  const photos = [...item.photos];
-  let rel = item.reliability;
+  const photos = [...(item.photos || [])];
+  let rel = item.reliability || '';
   let busy = 0; // 올리는 중인 사진 수
 
   const f = {};
-  const field = (key, label, kind = 'input', extra = {}) => {
-    f[key] = kind === 'textarea'
-      ? h('textarea', { class: extra.short ? 'short' : null, placeholder: extra.ph || null }, )
-      : h('input', { type: extra.type || 'text', placeholder: extra.ph || null, inputmode: extra.inputmode || null });
-    f[key].value = item[key] || '';
-    return h('label', { class: 'field' }, h('span', null, label), f[key]);
+  const field = (key, label, { area = false, type = 'text', ph = '', mode = null, hint = '' } = {}) => {
+    f[key] = area ? h('textarea', { placeholder: ph || null }) : h('input', { type, placeholder: ph || null, inputmode: mode });
+    f[key].value = item[key] ?? '';
+    return h('label', { class: 'field' }, h('span', null, label, hint ? h('small', null, hint) : null), f[key]);
   };
 
-  // 링크 불러오기
-  const linkInput = h('input', { type: 'url', placeholder: '판매 링크 붙여넣기', inputmode: 'url' });
-  linkInput.value = isNew ? '' : (item.link || '');
+  // 링크로 채우기
+  const linkInput = h('input', { type: 'url', placeholder: '판매 링크 붙여넣기', inputmode: 'url', 'aria-label': '판매 링크' });
   const linkStatus = h('p', { class: 'status' });
   const linkBtn = h('button', { class: 'btn', type: 'button' }, '불러오기');
   linkBtn.addEventListener('click', async () => {
@@ -272,13 +352,14 @@ async function showEdit(id) {
     linkStatus.textContent = '링크를 읽는 중…';
     try {
       const info = await api('/api/link', { method: 'POST', body: { url } });
-      const fill = (key, val) => { if (val && !f[key].value.trim()) f[key].value = val; };
-      fill('title', info.title);
+      const fill = (key, val) => { if (val && !String(f[key].value).trim()) f[key].value = val; };
       fill('brand', info.brand);
-      fill('price', info.price); // 아카이브는 직접 구매한 물건만 기록하므로 품절 여부는 넣지 않습니다
+      fill('model', info.title); // 판매글 제목을 모델명 칸에 넣습니다. 품목은 직접 나눠 적어 주세요.
+      fill('size', info.size);
+      fill('cost', parseCost(info.price));
       fill('source', info.source);
       f.link.value = info.url || url;
-      const sellerText = [info.size ? `사이즈: ${info.size}` : '', info.description].filter(Boolean).join('\n');
+      const sellerText = info.description || '';
       if (sellerText && !f.memo.value.includes(sellerText.slice(0, 40))) f.memo.value = [f.memo.value.trim(), `판매글\n${sellerText}`].filter(Boolean).join('\n\n');
       let got = 0;
       const imgs = (info.images || []).slice(0, 20 - photos.length);
@@ -289,7 +370,7 @@ async function showEdit(id) {
           photos.push(pid); got++; drawPhotos();
         } catch { /* 한 장 실패는 건너뜀 */ }
       }
-      linkStatus.textContent = `불러왔습니다. 사진 ${got}장${imgs.length > got ? ` (못 받은 사진 ${imgs.length - got}장)` : ''}. 빈 칸만 채웠습니다.`;
+      linkStatus.textContent = `불러왔습니다. 사진 ${got}장${imgs.length > got ? ` (못 받은 사진 ${imgs.length - got}장)` : ''}. 빈 칸만 채웠으니 모델명과 품목을 나눠 다듬어 주세요.`;
     } catch (e) {
       linkStatus.className = 'status err';
       linkStatus.textContent = e.message;
@@ -303,9 +384,9 @@ async function showEdit(id) {
   fileInput.addEventListener('change', async () => {
     const files = [...fileInput.files].slice(0, 20 - photos.length);
     fileInput.value = '';
+    photoStatus.className = 'status';
     for (const [i, file] of files.entries()) {
       busy++;
-      photoStatus.className = 'status';
       photoStatus.textContent = `사진 올리는 중 ${i + 1} / ${files.length}`;
       try {
         const blob = await resizePhoto(file);
@@ -318,12 +399,12 @@ async function showEdit(id) {
     if (!busy && !photoStatus.classList.contains('err')) photoStatus.textContent = '';
   });
   function drawPhotos() {
-    photoGrid.replaceChildren(
+    photoGrid.replaceChildren(...[
       ...photos.map((p, i) => h('div', { class: `p${i === 0 ? ' first' : ''}` },
         h('img', { src: photoUrl(p), alt: '' }),
-        h('button', { type: 'button', class: 'x', 'aria-label': '사진 빼기', onclick: () => { photos.splice(i, 1); drawPhotos(); } }, icon('x', 14)),
+        h('button', { type: 'button', class: 'x', 'aria-label': '사진 빼기', onclick: () => { photos.splice(i, 1); drawPhotos(); } }, icon('x', 14, 2)),
         i > 0 ? h('button', { type: 'button', class: 'lead', onclick: () => { photos.unshift(...photos.splice(i, 1)); drawPhotos(); } }, '대표로') : null)),
-      photos.length < 20 ? h('button', { type: 'button', class: 'add', onclick: () => fileInput.click() }, icon('plus', 22), '사진') : null);
+      photos.length < 20 ? h('button', { type: 'button', class: 'add', onclick: () => fileInput.click() }, icon('plus', 22), '사진') : null].filter(Boolean));
   }
   drawPhotos();
 
@@ -340,7 +421,11 @@ async function showEdit(id) {
     if (busy) { toast('사진을 올리는 중입니다. 잠시만 기다려 주세요.'); return; }
     const body = { photos, reliability: rel };
     for (const k of Object.keys(f)) body[k] = f[k].value;
-    if (!body.title.trim() && !photos.length) { toast('제품명이나 사진을 넣어 주세요.'); return; }
+    const cost = String(body.cost || '').replace(/[^\d]/g, '');
+    body.cost = cost ? Number(cost) : null;
+    body.price = '';
+    body.title = '';
+    if (!body.model.trim() && !body.brand.trim() && !photos.length) { toast('브랜드나 모델명, 사진을 넣어 주세요.'); return; }
     saveBtn.disabled = true;
     saveStatus.className = 'status';
     saveStatus.textContent = '저장하는 중…';
@@ -349,9 +434,8 @@ async function showEdit(id) {
         ? await api('/api/items', { method: 'POST', body })
         : await api(`/api/items/${id}`, { method: 'PUT', body });
       listCache = null;
-      const enrich = config.ai && enrichBox.checked;
       history.replaceState(null, '', `#/item/${saved.id}`);
-      showItem(saved.id, { enrichNow: enrich });
+      showItem(saved.id, { enrichNow: config.ai && enrichBox.checked });
     } catch (e) {
       saveStatus.className = 'status err';
       saveStatus.textContent = e.message;
@@ -359,23 +443,23 @@ async function showEdit(id) {
     }
   });
 
-  const parts = [
+  const form = h('div', { class: 'form' },
     h('label', { class: 'field' }, h('span', null, '링크로 채우기'), h('div', { class: 'linkbox' }, linkInput, linkBtn)), linkStatus,
     h('div', { class: 'field' }, h('span', null, '사진'), photoGrid, fileInput, photoStatus),
-    field('title', '제품명·연식·모델명', 'textarea', { short: true }),
-    h('div', { class: 'row' }, field('brand', '브랜드'), field('price', '가격')),
-    field('date', '등록일', 'input', { type: 'date' }),
-    field('source', '원문 출처', 'input', { ph: '예: 후루츠패밀리, 판매자 아이디' }),
-    field('link', '링크', 'input', { type: 'url' }),
-    field('features', '핵심 특징', 'textarea'),
+    field('brand', '브랜드', { ph: "예: Levi's Vintage Clothing" }),
+    field('model', '모델명·연식', { ph: '예: 1960 501ZXX' }),
+    field('category', '품목', { ph: '예: 셀비지 데님 팬츠' }),
+    h('div', { class: 'row' }, field('size', '사이즈', { ph: 'W36 L32' }), field('origin', '생산', { ph: '일본' })),
+    h('div', { class: 'row' }, field('date', '구매일', { type: 'date' }), field('cost', '구매가', { mode: 'numeric', ph: '200000', hint: '원' })),
+    field('source', '구매처', { ph: '예: 후루츠패밀리, 판매자 아이디' }),
+    field('link', '링크', { type: 'url' }),
+    field('features', '핵심 특징', { area: true }),
     h('div', { class: 'field' }, h('span', null, '신뢰도'), seg),
-    field('checks', '확인 필요 사항', 'textarea'),
-    field('memo', '메모', 'textarea', { ph: '실측, 구매가, 판매글 등' }),
-  ];
-  if (config.ai) parts.push(h('label', { class: 'check' }, enrichBox, isNew ? '저장하면 AI 부연 설명 만들기' : '저장하고 AI 부연 설명 다시 만들기'));
-  parts.push(h('div', { class: 'bar' }, saveBtn, saveStatus));
-  if (!isNew) {
-    parts.push(h('button', {
+    field('checks', '확인 필요 사항', { area: true }),
+    field('memo', '메모', { area: true, ph: '실측, 판매글 원문 등' }),
+    config.ai ? h('label', { class: 'check' }, enrichBox, isNew ? '저장하면 FIELD NOTE 쓰기' : '저장하고 FIELD NOTE 다시 쓰기') : null,
+    h('div', { class: 'savebar' }, saveBtn, saveStatus),
+    isNew ? null : h('button', {
       class: 'btn danger wide', type: 'button',
       onclick: async () => {
         if (!confirm('이 기록과 사진을 지웁니다. 되돌릴 수 없습니다. 지울까요?')) return;
@@ -383,8 +467,77 @@ async function showEdit(id) {
         catch (e) { toast(e.message); }
       },
     }, '이 기록 지우기'));
-  }
-  app.replaceChildren(...parts);
+  if (f.cost.value === 'null') f.cost.value = '';
+  app.replaceChildren(topBar({ back: goBack, title: isNew ? '새 구매 기록' : `${lotText(item.lot)} 고치기` }), form);
+}
+
+// ---------- 구매 장부 ----------
+async function showLedger() {
+  setTab('ledger');
+  const head = h('header', { class: 'ledger-head' }, h('h1', null, '구매 장부'),
+    h('a', { class: 'iconbtn', href: '#/settings', 'aria-label': '설정' }, icon('gear', 20, 1.6)));
+  app.replaceChildren(head, h('p', { class: 'count' }, '불러오는 중…'));
+  let items;
+  try { items = await loadList(); } catch (e) { app.replaceChildren(head, h('p', { class: 'count status err' }, e.message)); return; }
+  if (!items.length) { app.replaceChildren(head, h('div', { class: 'empty' }, h('p', null, '아직 들인 물건이 없습니다.'), h('a', { class: 'btn primary', href: '#/new' }, '첫 구매 기록'))); return; }
+
+  const priced = items.filter((it) => it.cost != null);
+  const total = priced.reduce((s, it) => s + it.cost, 0);
+  const avg = priced.length ? total / priced.length : null;
+  const years = [...new Set(items.map((it) => (it.date || '').slice(0, 4)).filter(Boolean))].sort().reverse();
+  if (!ledgerState.year || !years.includes(ledgerState.year)) ledgerState.year = years[0];
+
+  const sum = h('dl', { class: 'sum' },
+    h('div', null, h('dt', null, '들인 물건'), h('dd', { class: 'big' }, `${items.length}점`)),
+    h('div', null, h('dt', null, '총 구매가'), h('dd', null, won(total))),
+    h('div', null, h('dt', null, '평균'), h('dd', null, avg == null ? '-' : won(avg))));
+
+  // 달별
+  const monthBlock = h('section', { class: 'block' });
+  const drawMonths = () => {
+    const y = ledgerState.year;
+    const per = Array.from({ length: 12 }, () => ({ n: 0, sum: 0 }));
+    for (const it of items) if ((it.date || '').startsWith(y)) { const m = Number(it.date.slice(5, 7)) - 1; if (m >= 0 && m < 12) { per[m].n++; per[m].sum += it.cost || 0; } }
+    const max = Math.max(...per.map((p) => p.sum), 1);
+    monthBlock.replaceChildren(
+      h('div', { class: 'block-head' }, h('h2', null, `${y}년 달별 구매`),
+        years.length > 1 ? h('div', { class: 'years' }, years.slice(0, 4).map((yy) => h('button', { type: 'button', 'aria-pressed': String(yy === y), onclick: () => { ledgerState.year = yy; drawMonths(); } }, yy))) : h('span', { class: 'unit' }, '단위 만원')),
+      h('div', { class: 'chart', role: 'img', 'aria-label': per.map((p, i) => `${i + 1}월 ${p.n}점 ${won(p.sum)}`).join(', ') },
+        per.map((p) => h('div', { class: `bar${p.n ? ' on' : ''}`, style: `height:${p.n ? Math.max(8, Math.round((p.sum / max) * 88)) : 2}px` }, p.n ? h('b', null, p.sum ? String(Math.round(p.sum / 10000)) : `${p.n}점`) : null))),
+      h('div', { class: 'months' }, per.map((p, i) => h('span', { class: p.n ? 'on' : null }, String(i + 1)))));
+  };
+  drawMonths();
+
+  // 브랜드·구매처·품목별
+  const KEYS = { brand: ['브랜드', (it) => it.brand], shop: ['구매처', (it) => it.shop], category: ['품목', (it) => it.category] };
+  const byBlock = h('section', { class: 'block' });
+  const drawBy = () => {
+    const [, get] = KEYS[ledgerState.by];
+    const groups = new Map();
+    for (const it of items) {
+      const k = (get(it) || '').trim() || '미입력';
+      const g = groups.get(k) || { name: k, n: 0, sum: 0 };
+      g.n++; g.sum += it.cost || 0;
+      groups.set(k, g);
+    }
+    const rows = [...groups.values()].sort((a, b) => b.sum - a.sum || b.n - a.n);
+    byBlock.replaceChildren(
+      h('div', { class: 'segtabs', role: 'tablist', 'aria-label': '나눠 보기' }, Object.entries(KEYS).map(([key, [label]]) => h('button', {
+        type: 'button', role: 'tab', 'aria-selected': String(ledgerState.by === key), onclick: () => { ledgerState.by = key; drawBy(); },
+      }, label))),
+      h('ol', { class: 'rank' }, rows.map((g, i) => h('li', null,
+        h('span', { class: 'no' }, String(i + 1)),
+        h('span', { class: 'nm' }, g.name),
+        h('span', { class: 'v' }, h('b', null, g.sum ? won(g.sum) : '-'), `${g.n}점 · ${Math.round((total ? g.sum / total : g.n / items.length) * 100)}%`)))));
+  };
+  drawBy();
+
+  const relCount = Object.fromEntries(RELIABILITY.map((r) => [r, items.filter((it) => it.reliability === r).length]));
+  const relBlock = h('section', { class: 'block' }, h('div', { class: 'block-head' }, h('h2', null, '신뢰도')),
+    h('div', { class: 'relbar' }, RELIABILITY.map((r) => h('span', { class: relCount[r] ? 'on' : null }, `${r} ${relCount[r]}`))));
+  const unpriced = items.length - priced.length;
+
+  app.replaceChildren(...[head, sum, unpriced ? h('p', { class: 'count' }, `구매가를 안 적은 물건 ${unpriced}점은 합계에서 빠져 있습니다.`) : null, monthBlock, byBlock, relBlock].filter(Boolean));
 }
 
 // ---------- 설정·백업 ----------
@@ -411,9 +564,9 @@ async function makeBackup(status) {
     entries.push({ item, photos });
   }
   const file = new Blob([JSON.stringify({ app: 'vintage-archive', version: 1, exportedAt: new Date().toISOString(), entries })], { type: 'application/json' });
-  const a = h('a', { href: URL.createObjectURL(file), download: `빈티지아카이브-백업-${new Date().toISOString().slice(0, 10)}.json` });
+  const a = h('a', { href: URL.createObjectURL(file), download: `BetCave-백업-${today()}.json` });
   document.body.append(a); a.click(); a.remove();
-  status.textContent = `백업 파일을 받았습니다 (${entries.length}건).`;
+  status.textContent = `백업 파일을 받았습니다 (${entries.length}점).`;
 }
 
 async function restoreBackup(file, status) {
@@ -424,28 +577,29 @@ async function restoreBackup(file, status) {
     await api('/api/restore', { method: 'POST', body: entry });
   }
   listCache = null;
-  status.textContent = `${data.entries.length}건을 되살렸습니다. 같은 기록은 백업 내용으로 덮어씁니다.`;
+  status.textContent = `${data.entries.length}점을 되살렸습니다. 같은 기록은 백업 내용으로 바뀝니다.`;
 }
 
 function showSettings() {
-  setTop({ title: '설정', back: () => { location.hash = '#/'; } });
+  setTab(null);
   const status = h('p', { class: 'status' });
   const run = (fn) => async () => { status.className = 'status'; try { await fn(); } catch (e) { status.className = 'status err'; status.textContent = e.message; } };
   const fileIn = h('input', { type: 'file', accept: 'application/json,.json', hidden: true });
   fileIn.addEventListener('change', run(async () => { const file = fileIn.files[0]; fileIn.value = ''; if (file) await restoreBackup(file, status); }));
-  const state = (ok) => (ok ? '연결됨' : '없음');
-  app.replaceChildren(
-    h('section', { class: 'sec' }, h('h2', null, '서버 상태'), h('ul', { class: 'list-plain' },
-      h('li', null, h('span', null, 'AI 부연 설명 (Gemini)'), h('span', null, state(config.ai))),
-      h('li', null, h('span', null, '웹 검색 근거'), h('span', null, config.searchProviders?.length ? config.searchProviders.map((n) => (n === 'exa' ? 'Exa' : 'Tavily')).join(' → ') : '없음')),
+  const providers = config.searchProviders?.length ? config.searchProviders.map((n) => (n === 'exa' ? 'Exa' : 'Tavily')).join(' → ') : '없음';
+  app.replaceChildren(...[
+    topBar({ back: () => { location.hash = '#/ledger'; }, title: '설정' }),
+    h('section', { class: 'panel' }, h('h2', null, '서버 상태'), h('ul', { class: 'kv' },
+      h('li', null, h('span', null, 'FIELD NOTE (Gemini)'), h('span', null, config.ai ? '연결됨' : '없음')),
+      h('li', null, h('span', null, '웹 검색 근거'), h('span', null, providers)),
       h('li', null, h('span', null, '접근 코드'), h('span', null, config.locked ? '걸려 있음' : '없음')))),
-    h('section', { class: 'sec' }, h('h2', null, '백업'),
-      h('p', { class: 'note', style: 'margin:0 0 10px' }, '기록과 사진을 파일 하나로 받아 둡니다. 되살리면 같은 기록은 백업 내용으로 바뀝니다.'),
+    h('section', { class: 'panel' }, h('h2', null, '백업'),
+      h('p', { class: 'fine', style: 'margin:0 0 10px' }, '기록과 사진을 파일 하나로 받아 둡니다. 되살리면 같은 기록은 백업 내용으로 바뀝니다.'),
       h('div', { class: 'row' },
-        h('button', { class: 'btn', onclick: run(() => makeBackup(status)) }, '백업 받기'),
-        h('button', { class: 'btn', onclick: () => fileIn.click() }, '되살리기')), fileIn, status),
-    config.locked ? h('button', { class: 'btn wide', onclick: () => { localStorage.removeItem(CODE_KEY); showLock(); } }, '이 기기에서 잠그기') : null,
-  );
+        h('button', { class: 'btn', type: 'button', onclick: run(() => makeBackup(status)) }, '백업 받기'),
+        h('button', { class: 'btn', type: 'button', onclick: () => fileIn.click() }, '되살리기')), fileIn, status),
+    config.locked ? h('div', { class: 'panel', style: 'background:transparent;border:0;padding:0' }, h('button', { class: 'btn wide', type: 'button', onclick: () => { localStorage.removeItem(CODE_KEY); showLock(); } }, '이 기기에서 잠그기')) : null,
+  ].filter(Boolean));
 }
 
 // ---------- 시작 ----------
@@ -456,6 +610,7 @@ function route() {
   if ((m = /^#\/item\/([\w-]+)$/.exec(hash))) return showItem(m[1]);
   if ((m = /^#\/edit\/([\w-]+)$/.exec(hash))) return showEdit(m[1]);
   if (hash === '#/new') return showEdit(null);
+  if (hash === '#/ledger') return showLedger();
   if (hash === '#/settings') return showSettings();
   return showList();
 }

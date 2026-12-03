@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { route } from '../src/worker.js';
 import { parseListing, cleanLink, biggerImage, tidyLink } from '../src/link.js';
 import { parseAnswer, searchQueries, searchProviders } from '../src/enrich.js';
+import { parseCost, shopName } from '../src/items.js';
 
 let passed = 0;
 const test = async (name, fn) => { await fn(); passed++; console.log('ok -', name); };
@@ -210,6 +211,33 @@ await test('검색은 Exa 먼저, 실패하면 Tavily로 넘긴다', async () =>
     assert.equal(r.data.item.ai.sources.length, 2);
     assert.deepEqual((await call(e, '/api/config')).data.searchProviders, ['exa', 'tavily']);
   } finally { globalThis.fetch = realFetch; }
+});
+
+await test('Lot 번호·구매가 숫자·예전 기록 고치기', async () => {
+  assert.equal(parseCost('200,000원 · 품절'), 200000);
+  assert.equal(parseCost('20만원'), 200000);
+  assert.equal(parseCost('$120'), null);
+  assert.equal(parseCost(''), null);
+  assert.equal(parseCost(150000), 150000);
+  assert.equal(shopName('후루츠패밀리, 판매자 minsu6540 (매물 등록)'), '후루츠패밀리');
+  const e = env();
+  // 예전 방식 기록(Lot·cost 없음)을 직접 넣어 둔다
+  e.ARCHIVE.m.set('item:OLDOLDOLDOLDOLDOLDOLD1', { v: JSON.stringify({ id: 'OLDOLDOLDOLDOLDOLDOLD1', title: '예전 기록', brand: 'LVC', price: '200,000원 · 품절', source: '후루츠패밀리, 판매자 x', date: '2026-12-01', reliability: '중간', photos: [], updatedAt: 1 }), meta: { t: '예전 기록', d: '2026-12-01', r: '중간', u: 1 } });
+  let list = (await call(e, '/api/items')).data.items;
+  assert.equal(list[0].lot, 1);
+  assert.equal(list[0].cost, 200000);
+  assert.equal(list[0].shop, '후루츠패밀리');
+  const made = (await call(e, '/api/items', { method: 'POST', body: { brand: "Levi's", model: '1960 501ZXX', category: '데님 팬츠', size: 'W36', cost: 180000 } })).data.item;
+  assert.equal(made.lot, 2);
+  assert.equal(made.price, '180,000원');
+  assert.equal(made.title, '1960 501ZXX 데님 팬츠');
+  list = (await call(e, '/api/items')).data.items;
+  const got = list.find((x) => x.id === made.id);
+  assert.deepEqual([got.model, got.brand, got.category, got.cost, got.lot], ['1960 501ZXX', "Levi's", '데님 팬츠', 180000, 2]);
+  // 고쳐도 Lot은 그대로, 구매가를 비우면 null
+  const upd = (await call(e, `/api/items/${made.id}`, { method: 'PUT', body: { ...made, cost: null, price: '' } })).data.item;
+  assert.equal(upd.lot, 2);
+  assert.equal(upd.cost, null);
 });
 
 console.log(`\n${passed}개 통과`);

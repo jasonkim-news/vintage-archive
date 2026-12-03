@@ -34,7 +34,7 @@ function b64(bytes) {
 }
 
 export function searchQueries(rec) {
-  const base = [rec.brand, rec.title].filter(Boolean).join(' ').replace(/\s+/g, ' ').trim().slice(0, 120);
+  const base = [rec.brand, rec.model || rec.title].filter(Boolean).join(' ').replace(/\s+/g, ' ').trim().slice(0, 120);
   if (!base) return [];
   return [base, `${base} history details`];
 }
@@ -111,8 +111,8 @@ async function webSearch(env, queries) {
 
 export function recordText(rec) {
   const rows = [
-    ['등록일', rec.date], ['제품명·연식·모델명', rec.title], ['브랜드', rec.brand], ['가격', rec.price],
-    ['원문 출처', rec.source], ['링크', rec.link], ['핵심 특징', rec.features], ['신뢰도', rec.reliability],
+    ['구매일', rec.date], ['브랜드', rec.brand], ['모델명·연식', rec.model || rec.title], ['품목', rec.category],
+    ['사이즈', rec.size], ['생산', rec.origin], ['구매가', rec.price], ['구매처', rec.source], ['링크', rec.link], ['핵심 특징', rec.features], ['신뢰도', rec.reliability],
     ['확인 필요 사항', rec.checks], ['메모', rec.memo],
   ];
   return rows.filter(([, v]) => v).map(([k, v]) => `${k}: ${v}`).join('\n');

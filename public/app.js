@@ -174,7 +174,9 @@ function card(it) {
 
 async function showList() {
   setTab('list');
-  const top = [patch(), selvedge()];
+  // 패치를 누르면 맨 위로 올라가면서 목록을 서버에서 새로 불러옵니다.
+  const brand = h('button', { type: 'button', class: 'brand-btn', 'aria-label': '목록 새로고침' }, patch());
+  const top = [brand, selvedge()];
   app.replaceChildren(...top, h('p', { class: 'count' }, '불러오는 중…'));
   let items;
   try { items = await loadList(); } catch (e) { app.replaceChildren(...top, h('p', { class: 'count status err' }, e.message)); return; }
@@ -183,9 +185,9 @@ async function showList() {
   const chips = h('div', { class: 'chips' });
   const count = h('p', { class: 'count' });
   const grid = h('div', { class: 'grid' });
-  const nextLot = Math.max(0, ...items.map((it) => it.lot || 0)) + 1;
 
   const draw = () => {
+    const nextLot = Math.max(0, ...items.map((it) => it.lot || 0)) + 1;
     const q = listState.q.trim().toLowerCase().replace(/^lot\s*/, '');
     const shown = items.filter((it) => (!listState.r || it.reliability === listState.r)
       && (!q || `${it.brand} ${it.model} ${it.category} ${String(it.lot).padStart(4, '0')}`.toLowerCase().includes(q)))
@@ -194,10 +196,26 @@ async function showList() {
       type: 'button', class: 'chip', 'aria-pressed': String(listState.r === r), onclick: () => { listState.r = r; draw(); },
     }, r || '전체')));
     count.textContent = q || listState.r ? `${shown.length}점` : '';
-    const empty = h('a', { class: 'empty-card', href: '#/new' },
+    const empty = (q || listState.r) ? null : h('a', { class: 'empty-card', href: '#/new' },
       h('div', { class: 'ph' }, lotText(nextLot)), h('div', { class: 'body' }, '다음 구매'));
-    grid.replaceChildren(...shown.map(card), (q || listState.r) ? null : empty);
+    grid.replaceChildren(...[...shown.map(card), empty].filter(Boolean));
   };
+
+  let refreshing = false;
+  brand.addEventListener('click', async () => {
+    if (refreshing) return;
+    refreshing = true;
+    brand.classList.add('pressed');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+    try {
+      const [fresh] = await Promise.all([loadList(true), new Promise((r) => setTimeout(r, 450))]);
+      items = fresh;
+      draw();
+      toast('새로 불러왔습니다.', 1600);
+    } catch (e) { toast(e.message); }
+    finally { brand.classList.remove('pressed'); refreshing = false; }
+  });
+
   search.addEventListener('input', () => { listState.q = search.value; draw(); });
   app.replaceChildren(...top,
     h('div', { class: 'tools' }, h('label', { class: 'search' }, icon('search', 16), search), chips),

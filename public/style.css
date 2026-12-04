@@ -33,6 +33,10 @@ main { max-width: 760px; margin: 0 auto; padding-bottom: calc(env(safe-area-inse
 /* 가죽 패치 로고 */
 .brand { display: flex; justify-content: center; padding: calc(env(safe-area-inset-top) + 18px) 20px 14px; }
 .brand svg { width: 260px; height: auto; display: block; }
+.brand-btn { display: block; width: 100%; padding: 0; border: 0; background: none; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.brand-btn svg { transition: transform .18s ease, filter .18s ease; }
+.brand-btn:active svg, .brand-btn.pressed svg { transform: scale(.96) rotate(-1deg); filter: brightness(.92); }
+.brand-btn:focus-visible { outline: 2px solid var(--brass); outline-offset: -4px; border-radius: 6px; }
 .selvedge { height: 9px; background: var(--selvedge); display: flex; align-items: center; }
 .selvedge::after { content: ""; display: block; height: 2px; width: 100%; background: var(--red); }
 

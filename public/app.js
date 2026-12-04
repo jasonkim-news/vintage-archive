@@ -120,8 +120,6 @@ const PATCH_SVG = `<svg viewBox="0 0 350 170" role="img" aria-label="Bet Cave Ar
 <path d="M120 58 L230 58 L240 66 L230 74 L120 74 L110 66 Z" fill="none" stroke="#6B1810" stroke-width="1.8"/>
 <path d="M110 66 L96 59 L100 66 L96 73 Z M240 66 L254 59 L250 66 L254 73 Z"/>
 <text x="175" y="70.5" text-anchor="middle" font-family="'IM Fell English SC',serif" font-size="12.5" letter-spacing="3">ORIGINAL</text>
-<text x="52" y="104" text-anchor="middle" font-family="'IM Fell English SC',serif" font-size="11" letter-spacing="1.2">BOUGHT</text>
-<text x="300" y="104" text-anchor="middle" font-family="'IM Fell English SC',serif" font-size="11" letter-spacing="1.2">KEPT</text>
 <g transform="translate(175 100)">
 <path d="M-62 26 C-58 4 -44 -14 -22 -20 C-6 -25 10 -24 26 -18 C46 -10 58 6 62 26 Z"/>
 <path d="M-34 26 C-32 10 -20 -2 0 -3 C20 -2 32 10 34 26 Z" fill="#C99D6A"/>

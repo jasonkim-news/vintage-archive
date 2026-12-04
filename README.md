@@ -18,7 +18,7 @@ Lot 번호(들인 순서대로 자동) / 브랜드 / 모델명·연식 / 품목 
 ## 디자인
 
 "올드 케이브 장부": 어두운 인디고 바탕, 바랜 종이색 카드, 가죽 패치 Lot 태그, 레드라인 셀비지 구분선, 황동 포인트.
-로고는 리바이스 허리 패치를 오마주한 가죽 패치(동굴과 박쥐 그림, BET CAVE ARCHIVES · ORIGINAL · Every Piece Recorded).
+로고는 리바이스 허리 패치를 오마주한 가죽 패치(동굴과 박쥐 그림, BET CAVE ARCHIVES · ORIGINAL · Every Piece Recorded · LOT · ACQ.).
 글꼴은 Pretendard, 패치 글씨만 Old Standard TT·IM Fell English·Special Elite. 하단 메뉴는 아카이브 / 새 구매 기록 / 장부, 설정은 장부 오른쪽 위.
 
 ## 화면

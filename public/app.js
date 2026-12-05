@@ -116,18 +116,17 @@ const PATCH_SVG = `<svg viewBox="0 0 350 170" role="img" aria-label="Bet Cave Ar
 <g clip-path="url(#ph)"><rect width="350" height="170" fill="#C99D6A"/><rect width="350" height="170" filter="url(#pc)"/><rect width="350" height="170" filter="url(#pg)"/><rect width="350" height="170" fill="url(#pe)"/></g>
 <path d="M15 16 C80 13 130 15 175 14 C230 12 285 15 336 15 C338 50 336 110 337 156 C280 158 220 156 175 157 C120 159 70 157 14 157 C13 120 15 60 15 16 Z" fill="none" stroke="#4A2A12" stroke-width="1.6" stroke-dasharray="5 3.6"/>
 <g filter="url(#pi)" fill="#6B1810">
-<text font-family="'Old Standard TT',serif" font-weight="700" font-size="22" letter-spacing=".6" text-anchor="middle"><textPath href="#pa" startOffset="50%">BET CAVE ARCHIVES</textPath></text>
+<text font-family="'Old Standard TT',serif" font-weight="700" font-size="23" letter-spacing=".8" text-anchor="middle"><textPath href="#pa" startOffset="50%">BET CAVE ARCHIVES</textPath></text>
 <path d="M120 58 L230 58 L240 66 L230 74 L120 74 L110 66 Z" fill="none" stroke="#6B1810" stroke-width="1.8"/>
 <path d="M110 66 L96 59 L100 66 L96 73 Z M240 66 L254 59 L250 66 L254 73 Z"/>
 <text x="175" y="70.5" text-anchor="middle" font-family="'IM Fell English SC',serif" font-size="12.5" letter-spacing="3">ORIGINAL</text>
-<g transform="translate(175 100)">
+<g transform="translate(175 108) scale(1.22)">
 <path d="M-62 26 C-58 4 -44 -14 -22 -20 C-6 -25 10 -24 26 -18 C46 -10 58 6 62 26 Z"/>
 <path d="M-34 26 C-32 10 -20 -2 0 -3 C20 -2 32 10 34 26 Z" fill="#C99D6A"/>
 <path d="M-30 12 L-26 19 L-23 10 L-18 18 L-13 6 L-9 15 L-4 4 L0 13 L5 4 L9 15 L14 6 L18 17 L23 9 L27 18 L31 12 C26 2 14 -3 0 -3 C-14 -3 -26 2 -30 12 Z"/>
 <use href="#pb" transform="translate(0 12) scale(.42)"/><use href="#pb" transform="translate(-84 -8) scale(.36) rotate(-14)"/><use href="#pb" transform="translate(84 -12) scale(.3) rotate(12)"/><use href="#pb" transform="translate(50 -25) scale(.22) rotate(-6)"/>
-<path d="M-78 26 L78 26" stroke="#6B1810" stroke-width="1.6"/>
+<path d="M-80 26 L80 26" stroke="#6B1810" stroke-width="1.4"/>
 </g>
-<text x="175" y="142" text-anchor="middle" font-family="'IM Fell English',serif" font-style="italic" font-size="15">Every Piece Recorded</text>
 </g>
 <g filter="url(#pi)" fill="#22140A">
 <text x="50" y="154" text-anchor="end" font-family="'IM Fell English SC',serif" font-size="11" fill="#6B1810">LOT</text>

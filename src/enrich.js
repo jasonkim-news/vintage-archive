@@ -15,7 +15,10 @@ export const SYSTEM = `너는 빈티지 의류 아카이브 기록을 보강하�
 - 문장마다 근거를 끝에 붙인다. 검색 결과에서 확인한 사실은 [번호], 사진에서 직접 보이는 것은 (사진), 사용자 기록에서 온 것은 (기록), 그 밖의 일반 지식이나 짐작은 (추정).
 - 검색 결과에 없는 연도·품번·생산 정보는 지어내지 않는다. 모르면 그 항목을 비운다.
 - 판매자의 주장과 확인된 사실을 구분한다. 판매자 표기는 확인된 사실로 쓰지 않는다.
-- 한국어로, 짧은 문장으로 쓴다. 브랜드명·모델명·품번은 원래 표기를 써도 된다. 이모지는 쓰지 않는다.
+- 모든 문장은 자연스러운 한국어로 쓴다. 검색 결과가 영어·일본어여도 문장을 그대로 옮기지 말고 뜻을 한국어로 풀어 쓴다.
+- 영어 문장이나 영어 구절을 섞지 않는다. 브랜드명·모델명·품번(Levi's, 501ZXX, PC9 같은 것)만 원래 표기를 쓴다.
+- 의류 용어는 한국에서 쓰는 말로 쓴다. 예: selvedge→셀비지, rivet→리벳, arcuate→아큐에이트 스티치, red tab→빨간 탭, leather patch→가죽 패치, care label→케어 라벨, rigid/raw→생지, one wash→원워시, chain stitch→체인 스티치, hidden rivet→히든 리벳.
+- 짧은 문장으로 쓰고 이모지는 쓰지 않는다.
 - 아래 JSON만 출력한다.
 {
   "summary": "이 물건이 무엇인지 한두 문장",
@@ -120,6 +123,23 @@ export function recordText(rec) {
 
 const cleanList = (v) => (Array.isArray(v) ? v : []).map((x) => String(x || '').trim()).filter(Boolean).slice(0, 10).map((x) => x.slice(0, 400));
 
+// 한국어 문장이 아닌 것(영어 문장을 그대로 옮긴 것 등)이 있는지 봅니다. 품번·브랜드명 정도의 영문은 괜찮습니다.
+export function foreignLines(ai) {
+  const texts = [ai.summary, ai.background, ...ai.details, ...ai.dating, ...ai.checks, ai.reliability?.reason || ''];
+  return texts.filter((t) => {
+    // 대문자로 시작하는 고유명사·숫자가 섞인 품번은 빼고 셉니다.
+    const plain = String(t).replace(/\[\d+\]|\((사진|기록|추정)\)|https?:\S+/g, '').replace(/\b(?:[A-Z][\w'’.-]*|\w*\d\w*)\b/g, '');
+    const ko = (plain.match(/[가-힣]/g) || []).length;
+    const other = (plain.match(/[A-Za-z\u3040-\u30ff]/g) || []).length;
+    return other > 10 && ko < other;
+  });
+}
+
+const FIX_KOREAN = `너는 빈티지 의류 설명을 다듬는 번역가다. 받은 JSON의 글을 자연스러운 한국어로 고쳐 같은 구조의 JSON만 출력한다.
+- 영어·일본어 문장과 구절은 뜻을 살려 한국어로 옮긴다. 브랜드명·모델명·품번만 원래 표기를 둔다.
+- 의류 용어는 한국에서 쓰는 말로 쓴다(셀비지, 리벳, 아큐에이트 스티치, 빨간 탭, 가죽 패치, 생지, 원워시 등).
+- 문장 끝의 [번호], (사진), (기록), (추정) 표시는 그대로 둔다. 내용을 더하거나 빼지 않는다.`;
+
 export function parseAnswer(text, sources) {
   let obj;
   const raw = String(text || '').trim().replace(/^```(?:json)?\s*/i, '').replace(/```\s*$/, '');
@@ -160,10 +180,10 @@ export function parseAnswer(text, sources) {
   return ai;
 }
 
-async function callGemini(env, parts) {
+async function callGemini(env, parts, system = SYSTEM) {
   const models = [env.GEMINI_MODEL || DEFAULT_MODEL, ...String(env.GEMINI_FALLBACK_MODEL || '').split(',').map((s) => s.trim()).filter(Boolean)];
   const body = JSON.stringify({
-    systemInstruction: { parts: [{ text: SYSTEM }] },
+    systemInstruction: { parts: [{ text: system }] },
     contents: [{ role: 'user', parts }],
     generationConfig: { responseMimeType: 'application/json', maxOutputTokens: 4096 },
   });
@@ -222,11 +242,21 @@ export async function handleEnrich({ request, env }) {
   parts.push({ text: sources.length
     ? `검색 결과\n${sources.map((s) => `[${s.n}] ${s.title}\n${s.url}\n${s.content}`).join('\n\n')}`
     : '검색 결과: 없음. 검색 근거가 없으니 [번호] 표시는 쓰지 말고, 사실 확인이 안 된 내용은 (추정)으로 표시한다.' });
+  parts.push({ text: '모든 문장을 자연스러운 한국어로 써라. 검색 결과의 영어 문장을 그대로 옮기지 마라.' });
 
   let answer;
   try { answer = await callGemini(env, parts); } catch (err) { return fail(503, String(err?.message || err)); }
-  const ai = parseAnswer(answer.text, sources);
+  let ai = parseAnswer(answer.text, sources);
   if (!ai) return fail(502, 'AI 답을 읽지 못했습니다. 다시 눌러 주세요.');
+  // 영어 문장이 섞여 나오면 한 번 더 한국어로 다듬습니다(번호는 이미 정리된 상태라 출처는 그대로 둡니다).
+  if (foreignLines(ai).length) {
+    const { sources: src, ...body } = ai;
+    try {
+      const fixed = await callGemini(env, [{ text: JSON.stringify(body) }], FIX_KOREAN);
+      const again = parseAnswer(fixed.text, src.map((x) => ({ ...x })));
+      if (again && foreignLines(again).length < foreignLines(ai).length) { again.sources = src; ai = again; }
+    } catch { /* 다듬기에 실패하면 처음 답을 씁니다 */ }
+  }
   ai.at = Date.now();
   ai.model = answer.model;
   ai.searched = sources.length > 0;

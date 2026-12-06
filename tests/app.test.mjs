@@ -241,3 +241,9 @@ await test('Lot 번호·구매가 숫자·예전 기록 고치기', async () => 
 });
 
 console.log(`\n${passed}개 통과`);
+
+test('영어 문장이 섞이면 골라냄(브랜드·품번은 괜찮음)', async () => {
+  const { foreignLines } = await import('../src/enrich.js');
+  const ai = { summary: "Levi's Vintage Clothing 501ZXX 생지입니다 (기록).", background: 'This model was made for the East Coast market [1].', details: ['PC9 A0367-0004 라벨 (사진)'], dating: [], checks: [], reliability: { reason: '라벨 확인' } };
+  assert.deepEqual(foreignLines(ai), ['This model was made for the East Coast market [1].']);
+});

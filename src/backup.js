@@ -1,7 +1,7 @@
 // 백업 되살리기: 백업 파일의 기록 한 건(사진 포함)을 아이디와 AI 보강까지 그대로 다시 넣습니다.
 // 백업 파일 만들기는 화면이 기록과 사진을 차례로 받아 직접 만듭니다.
 import { json, fail, readJson, isId } from './http.js';
-import { cleanRecord, saveRecord, photoTypeOk, bumpLot } from './items.js';
+import { cleanRecord, saveRecord, photoTypeOk, bumpLot, putPhotoBytes } from './items.js';
 
 function fromB64(s) {
   const bin = atob(String(s || ''));
@@ -22,7 +22,7 @@ export async function handleRestore({ request, env }) {
     let bytes;
     try { bytes = fromB64(p.data); } catch { continue; }
     if (!photoTypeOk(p.type, bytes.byteLength)) continue;
-    await env.ARCHIVE.put(`photo:${p.id}`, bytes, { metadata: { type: p.type } });
+    await putPhotoBytes(env, p.id, bytes, p.type);
   }
   const rec = {
     id: src.id,

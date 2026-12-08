@@ -54,6 +54,7 @@ const lotText = (n) => `Lot ${String(n || 0).padStart(4, '0')}`;
 const won = (n) => (n == null ? '' : `${Math.round(n).toLocaleString('ko-KR')}원`);
 const shortDate = (d) => (d ? d.slice(2).replace(/-/g, '.') : '');
 const shopName = (s) => String(s || '').split(/[,(·]/)[0].trim();
+const fairText = (f) => (!f ? '' : f.low === f.high ? won(f.low) : `${won(f.low)} ~ ${won(f.high)}`);
 const today = () => new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10);
 
 let toastTimer;
@@ -296,7 +297,7 @@ async function showItem(id, { enrichNow = false } = {}) {
       it.brand ? h('span', { class: 'b' }, it.brand) : null,
       h('h2', null, it.model || it.title || '(모델명 없음)'),
       it.category ? h('span', { class: 'k' }, it.category) : null));
-    const facts = [['구매일', shortDate(it.date)], ['구매가', it.cost != null ? won(it.cost) : it.price], ['구매처', shopName(it.source)],
+    const facts = [['구매일', shortDate(it.date)], ['구매가', it.cost != null ? won(it.cost) : it.price], ['적정가', fairText(it.fair)], ['구매처', shopName(it.source)],
       ['사이즈', it.size], ['생산', it.origin], ['신뢰도', it.reliability]].filter(([, v]) => v);
     if (facts.length) parts.push(h('div', { class: 'tag' }, h('dl', null, facts.map(([k, v]) => h('div', null, h('dt', null, k), h('dd', { style: k === '신뢰도' ? 'color:#A8322B;font-weight:800' : null }, v))))));
     const sec = (label, text) => (text ? h('section', { class: 'sec' }, h('h3', null, label), h('p', null, text)) : null);
@@ -344,6 +345,7 @@ async function showEdit(id) {
   if (!isNew) {
     try { item = (await api(`/api/items/${id}`)).item; } catch (e) { app.replaceChildren(topBar({ back: goBack, title: '기록 고치기' }), h('p', { class: 'count status err' }, e.message)); return; }
   }
+  item.fairText = fairText(item.fair);
   const photos = [...(item.photos || [])];
   let rel = item.reliability || '';
   let busy = 0; // 올리는 중인 사진 수
@@ -370,6 +372,7 @@ async function showEdit(id) {
       const fill = (key, val) => { if (val && !String(f[key].value).trim()) f[key].value = val; };
       fill('brand', info.brand);
       fill('model', info.title); // 판매글 제목을 모델명 칸에 넣습니다. 품목은 직접 나눠 적어 주세요.
+      setTimeout(drawNameHint);
       fill('size', info.size);
       fill('cost', parseCost(info.price));
       fill('source', info.source);
@@ -438,6 +441,8 @@ async function showEdit(id) {
     for (const k of Object.keys(f)) body[k] = f[k].value;
     const cost = String(body.cost || '').replace(/[^\d]/g, '');
     body.cost = cost ? Number(cost) : null;
+    body.fair = body.fairText.trim() || null;
+    delete body.fairText;
     body.price = '';
     body.title = '';
     if (!body.model.trim() && !body.brand.trim() && !photos.length) { toast('브랜드나 모델명, 사진을 넣어 주세요.'); return; }
@@ -458,14 +463,29 @@ async function showEdit(id) {
     }
   });
 
+  // 상품명 형식 제안: 브랜드 / 모델명·연식 / 품목을 정한 표기로 맞춥니다.
+  const nameHint = h('div', { class: 'namehint', hidden: true });
+  let knownItems = [];
+  const drawNameHint = () => {
+    const now = { brand: f.brand.value, model: f.model.value, category: f.category.value };
+    const want = tidyName(now, knownItems);
+    const diff = ['brand', 'model', 'category'].some((k) => want[k] !== now[k] && want[k] !== now[k].trim());
+    nameHint.hidden = !diff;
+    if (!diff) return;
+    nameHint.replaceChildren(
+      h('div', null, h('span', { class: 'lbl' }, '이름 형식 제안'), h('b', null, [want.brand, want.model, want.category].filter(Boolean).join(' / '))),
+      h('button', { type: 'button', class: 'btn small', onclick: () => { for (const k of ['brand', 'model', 'category']) f[k].value = want[k]; drawNameHint(); } }, '맞추기'));
+  };
   const form = h('div', { class: 'form' },
     h('label', { class: 'field' }, h('span', null, '링크로 채우기'), h('div', { class: 'linkbox' }, linkInput, linkBtn)), linkStatus,
     h('div', { class: 'field' }, h('span', null, '사진'), photoGrid, fileInput, photoStatus),
     field('brand', '브랜드', { ph: "예: Levi's Vintage Clothing" }),
     field('model', '모델명·연식', { ph: '예: 1960 501ZXX' }),
     field('category', '품목', { ph: '예: 셀비지 데님 팬츠' }),
+    nameHint,
     h('div', { class: 'row' }, field('size', '사이즈', { ph: 'W36 L32' }), field('origin', '생산', { ph: '일본' })),
     h('div', { class: 'row' }, field('date', '구매일', { type: 'date' }), field('cost', '구매가', { mode: 'numeric', ph: '200000', hint: '원' })),
+    field('fairText', '적정가', { ph: '예: 18만 ~ 22만원', hint: 'Tag & Trace 감정 결과' }),
     field('source', '구매처', { ph: '예: 후루츠패밀리, 판매자 아이디' }),
     field('link', '링크', { type: 'url' }),
     field('features', '핵심 특징', { area: true }),
@@ -483,7 +503,45 @@ async function showEdit(id) {
       },
     }, '이 기록 지우기'));
   if (f.cost.value === 'null') f.cost.value = '';
+  for (const k of ['brand', 'model', 'category']) f[k].addEventListener('change', drawNameHint);
+  loadList().then((list) => { knownItems = list.filter((it) => it.id !== id); drawNameHint(); }).catch(() => {});
   app.replaceChildren(topBar({ back: goBack, title: isNew ? '새 구매 기록' : `${lotText(item.lot)} 고치기` }), form);
+}
+
+// ---------- 상품명 형식 맞춤 ----------
+// 기록 이름은 브랜드 / 모델명·연식 / 품목 세 칸. 저장 전에 같은 브랜드·품목은 같은 표기로, 연식은 모델명 앞으로 정리해 제안합니다.
+const BRAND_ALIASES = {
+  lvc: "Levi's Vintage Clothing", 'levisvintageclothing': "Levi's Vintage Clothing", levis: "Levi's", 'levistrauss': "Levi's",
+  rrl: 'RRL', 'doublerl': 'RRL', polo: 'Polo Ralph Lauren', 'poloralphlauren': 'Polo Ralph Lauren', ralphlauren: 'Ralph Lauren',
+  lee: 'Lee', wrangler: 'Wrangler', carhartt: 'Carhartt', patagonia: 'Patagonia', championreverseweave: 'Champion', champion: 'Champion',
+  barbour: 'Barbour', filson: 'Filson', redwing: 'Red Wing', 'llbean': 'L.L.Bean', 'thenorthface': 'The North Face', tnf: 'The North Face',
+};
+const nameKey = (t) => String(t || '').toLowerCase().normalize('NFKC').replace(/[\s'’`.\-_&®™·]/g, '');
+const squash = (t) => String(t || '').replace(/\s+/g, ' ').trim();
+
+function tidyName({ brand, model, category }, items = []) {
+  const known = (get) => { const m = new Map(); for (const it of items) { const v = squash(get(it)); if (v && !m.has(nameKey(v))) m.set(nameKey(v), v); } return m; };
+  const brands = known((it) => it.brand);
+  const cats = known((it) => it.category);
+  let b = squash(brand);
+  if (b) b = BRAND_ALIASES[nameKey(b)] || brands.get(nameKey(b)) || b;
+  let m = squash(model);
+  // 모델명 앞에 브랜드를 또 적은 경우 뺍니다 (예: "LVC 1960 501ZXX" → "1960 501ZXX").
+  if (b && m) {
+    const words = m.split(' ');
+    for (let n = Math.min(4, words.length - 1); n >= 1; n--) {
+      const head = nameKey(words.slice(0, n).join(' '));
+      if (head === nameKey(b) || BRAND_ALIASES[head] === b) { m = words.slice(n).join(' '); break; }
+    }
+  }
+  // 연식(1960, 1950s, 50년대 등)은 맨 앞으로.
+  const yr = /(?:^|\s)((?:19|20)\d{2}s?|\d0년대|\d0s)(?=\s|$)/.exec(m);
+  if (yr && m.indexOf(yr[1]) > 0) m = squash(`${yr[1]} ${m.replace(yr[0], ' ')}`);
+  // 숫자가 섞인 품번은 대문자로 (501zxx → 501ZXX).
+  m = m.split(' ').map((w) => (/\d/.test(w) && /^[\w-]+$/.test(w) && !/^\d+(s|년대)?$/.test(w) ? w.toUpperCase() : w)).join(' ');
+  let c = squash(category);
+  if (c) c = cats.get(nameKey(c)) || c;
+  return { brand: b, model: m, category: c };
 }
 
 // ---------- 구매 장부 ----------
@@ -524,7 +582,7 @@ async function showLedger() {
   drawMonths();
 
   // 브랜드·구매처·품목별
-  const KEYS = { brand: ['브랜드', (it) => it.brand], shop: ['구매처', (it) => it.shop], category: ['품목', (it) => it.category] };
+  const KEYS = { brand: ['브랜드', (it) => it.brand], year: ['연도', (it) => (it.date ? `${it.date.slice(0, 4)}년` : '')], shop: ['구매처', (it) => it.shop], category: ['품목', (it) => it.category] };
   const byBlock = h('section', { class: 'block' });
   const drawBy = () => {
     const [, get] = KEYS[ledgerState.by];
@@ -535,7 +593,7 @@ async function showLedger() {
       g.n++; g.sum += it.cost || 0;
       groups.set(k, g);
     }
-    const rows = [...groups.values()].sort((a, b) => b.sum - a.sum || b.n - a.n);
+    const rows = [...groups.values()].sort(ledgerState.by === 'year' ? (a, b) => b.name.localeCompare(a.name) : (a, b) => b.sum - a.sum || b.n - a.n);
     byBlock.replaceChildren(
       h('div', { class: 'segtabs', role: 'tablist', 'aria-label': '나눠 보기' }, Object.entries(KEYS).map(([key, [label]]) => h('button', {
         type: 'button', role: 'tab', 'aria-selected': String(ledgerState.by === key), onclick: () => { ledgerState.by = key; drawBy(); },
@@ -552,7 +610,32 @@ async function showLedger() {
     h('div', { class: 'relbar' }, RELIABILITY.map((r) => h('span', { class: relCount[r] ? 'on' : null }, `${r} ${relCount[r]}`))));
   const unpriced = items.length - priced.length;
 
-  app.replaceChildren(...[head, sum, unpriced ? h('p', { class: 'count' }, `구매가를 안 적은 물건 ${unpriced}점은 합계에서 빠져 있습니다.`) : null, monthBlock, byBlock, relBlock].filter(Boolean));
+  // 적정가 대비 매입가: 구매가와 적정가(Tag & Trace)를 둘 다 적은 물건만 비교합니다. 적정가는 범위의 가운데 값으로 셉니다.
+  const both = items.filter((it) => it.cost != null && it.fair);
+  const mid = (f) => (f.low + f.high) / 2;
+  let fairBlock;
+  if (both.length) {
+    const costSum = both.reduce((a, it) => a + it.cost, 0);
+    const fairSum = both.reduce((a, it) => a + mid(it.fair), 0);
+    const gap = fairSum - costSum;
+    const pct = (it) => Math.round((it.cost / mid(it.fair)) * 100);
+    fairBlock = h('section', { class: 'block' },
+      h('div', { class: 'block-head' }, h('h2', null, '적정가 대비 매입가'), h('span', { class: 'unit' }, `${both.length}점 비교`)),
+      h('dl', { class: 'sum fair' },
+        h('div', null, h('dt', null, '매입가 합계'), h('dd', null, won(costSum))),
+        h('div', null, h('dt', null, '적정가 합계'), h('dd', null, won(fairSum))),
+        h('div', null, h('dt', null, gap >= 0 ? '싸게 산 금액' : '비싸게 산 금액'), h('dd', { class: gap >= 0 ? 'good' : 'bad' }, won(Math.abs(gap))))),
+      h('ol', { class: 'rank' }, both.sort((a, b) => pct(a) - pct(b)).map((it) => h('li', null,
+        h('span', { class: 'no' }, `${pct(it)}%`),
+        h('a', { class: 'nm', href: `#/item/${it.id}` }, [it.brand, it.model].filter(Boolean).join(' ') || lotText(it.lot)),
+        h('span', { class: 'v' }, h('b', null, won(it.cost)), `적정가 ${fairText(it.fair)}`)))),
+      h('p', { class: 'fine' }, '퍼센트는 적정가 가운데 값 대비 매입가입니다. 100%보다 낮으면 싸게 산 것입니다.'));
+  } else {
+    fairBlock = h('section', { class: 'block' }, h('div', { class: 'block-head' }, h('h2', null, '적정가 대비 매입가')),
+      h('p', { class: 'fine' }, '기록 고치기에서 적정가 칸에 Tag & Trace 감정 결과를 적으면 여기서 매입가와 비교합니다.'));
+  }
+
+  app.replaceChildren(...[head, sum, unpriced ? h('p', { class: 'count' }, `구매가를 안 적은 물건 ${unpriced}점은 합계에서 빠져 있습니다.`) : null, monthBlock, byBlock, fairBlock, relBlock].filter(Boolean));
 }
 
 // ---------- 설정·백업 ----------
@@ -605,6 +688,7 @@ function showSettings() {
   app.replaceChildren(...[
     topBar({ back: () => { location.hash = '#/ledger'; }, title: '설정' }),
     h('section', { class: 'panel' }, h('h2', null, '서버 상태'), h('ul', { class: 'kv' },
+      h('li', null, h('span', null, '사진 저장소'), h('span', null, config.photoStore === 'r2' ? 'R2' : 'KV (하루 쓰기 1,000회)')),
       h('li', null, h('span', null, 'FIELD NOTE (Gemini)'), h('span', null, config.ai ? '연결됨' : '없음')),
       h('li', null, h('span', null, '웹 검색 근거'), h('span', null, providers)),
       h('li', null, h('span', null, '접근 코드'), h('span', null, config.locked ? '걸려 있음' : '없음')))),

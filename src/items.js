@@ -1,11 +1,14 @@
 // 기록과 사진을 Cloudflare KV(ARCHIVE)에 저장합니다.
 //   item:<id>   기록 본문(JSON). 목록에 필요한 것만 metadata에 따로 적어 목록을 한 번에 읽습니다.
 //   photo:<id>  사진 원본(바이트). metadata에 파일 종류를 적습니다.
+//               R2 저장소(PHOTOS)가 연결되어 있으면 새 사진은 R2에 넣습니다(KV 하루 쓰기 1,000회 한도를 아끼려고).
+//               읽을 때는 R2를 먼저 보고, 없으면 예전 KV 사진을 읽어 R2로 옮겨 둡니다.
 //   meta:lot    마지막으로 붙인 Lot 번호. 새 기록은 들인 순서대로 Lot 0001, 0002…를 받습니다.
 //
 // 기록 이름은 세 칸으로 나눠 통일합니다: 브랜드(brand) / 모델명·연식(model) / 품목(category).
 // title은 예전 기록과 검색을 위해 남겨 두고, 비어 있으면 모델명·품목으로 채웁니다.
 // 구매가는 숫자(cost, 원)로 저장해 장부에서 합계를 냅니다.
+// 적정가(fair: { low, high }, 원)는 Tag & Trace 감정 결과를 옮겨 적는 칸으로, 장부에서 매입가와 비교합니다.
 import { json, fail, readJson, newId, isId } from './http.js';
 
 export const RELIABILITY = ['높음', '중간', '중간 이하', '낮음'];
@@ -27,6 +30,7 @@ export function cleanRecord(input, old = null) {
   if (r.link && !/^https?:\/\//i.test(r.link)) r.link = '';
   r.cost = parseCost(input?.cost ?? (input?.cost === undefined ? r.price : null));
   if (r.cost != null) r.price = `${r.cost.toLocaleString('en-US')}원`;
+  r.fair = parseFair(input?.fair === undefined ? old?.fair : input.fair);
   if (!r.title) r.title = [r.model, r.category].filter(Boolean).join(' ');
   return r;
 }
@@ -42,6 +46,23 @@ export function parseCost(v) {
   const n = Number(m[1].replace(/,/g, ''));
   if (!Number.isFinite(n)) return null;
   return m[2] ? n * 10000 : n;
+}
+
+// 적정가: "18만 ~ 22만원", "180,000원 ~ 220,000원", "20만" 또는 { low, high } → { low, high } (원). 없으면 null.
+export function parseFair(v) {
+  if (v == null || v === '') return null;
+  let nums;
+  if (typeof v === 'object') nums = [Number(v.low), Number(v.high)].filter((n) => Number.isFinite(n) && n > 0);
+  else {
+    const text = String(v);
+    if (/[$€£¥]|달러|엔|USD|JPY|EUR/i.test(text)) return null;
+    const found = [...text.matchAll(/(\d[\d,]*(?:\.\d+)?)\s*(만)?/g)].map((m) => ({ n: Number(m[1].replace(/,/g, '')), man: Boolean(m[2]) }));
+    const anyMan = found.some((x) => x.man);
+    nums = found.map((x) => (x.man || (anyMan && x.n < 10000) ? x.n * 10000 : x.n)).filter((n) => Number.isFinite(n) && n > 0);
+  }
+  if (!nums.length) return null;
+  const pair = nums.slice(0, 2).map(Math.round);
+  return { low: Math.min(...pair), high: Math.max(...pair) };
 }
 
 // 구매처 이름만 짧게 (예: "후루츠패밀리, 판매자 …" → "후루츠패밀리")
@@ -60,6 +81,7 @@ const meta = (rec) => ({
   c: rec.photos[0] || '',
   u: rec.updatedAt,
   a: rec.ai ? 1 : 0,
+  f: rec.fair ? [rec.fair.low, rec.fair.high] : null,
 });
 
 async function nextLot(env) {
@@ -90,6 +112,7 @@ async function listItems(env) {
         id: k.name.slice(5), model: m.t || '', brand: m.b || '', category: m.k || '', shop: m.s || '',
         cost: typeof m.p === 'number' ? m.p : null, lot: m.l || 0,
         date: m.d || '', reliability: m.r || '', cover: m.c || '', updatedAt: m.u || 0, ai: Boolean(m.a),
+        fair: Array.isArray(m.f) ? { low: m.f[0], high: m.f[1] } : null,
       });
     }
     cursor = page.list_complete ? null : page.cursor;
@@ -108,13 +131,38 @@ async function listItems(env) {
   return out;
 }
 
+// ---------- 사진 저장소 ----------
+export const photoStore = (env) => (env.PHOTOS ? 'r2' : 'kv');
+
+export async function putPhotoBytes(env, id, bytes, type) {
+  if (env.PHOTOS) await env.PHOTOS.put(`photo/${id}`, bytes, { httpMetadata: { contentType: type } });
+  else await env.ARCHIVE.put(`photo:${id}`, bytes, { metadata: { type } });
+}
+
+export async function readPhoto(env, id) {
+  if (!isId(id)) return null;
+  if (env.PHOTOS) {
+    const obj = await env.PHOTOS.get(`photo/${id}`);
+    if (obj) return { bytes: await obj.arrayBuffer(), type: obj.httpMetadata?.contentType || 'image/jpeg' };
+  }
+  const { value, metadata } = await env.ARCHIVE.getWithMetadata(`photo:${id}`, 'arrayBuffer');
+  if (!value) return null;
+  const type = metadata?.type || 'image/jpeg';
+  // 예전 KV 사진은 R2로 한 번 옮겨 둡니다(KV 쪽은 지우지 않음: 지우기도 KV 쓰기 한도를 씁니다).
+  if (env.PHOTOS) await env.PHOTOS.put(`photo/${id}`, value, { httpMetadata: { contentType: type } }).catch(() => {});
+  return { bytes: value, type };
+}
+
 async function deletePhotos(env, ids) {
-  await Promise.all(ids.filter(isId).map((p) => env.ARCHIVE.delete(`photo:${p}`)));
+  const ok = ids.filter(isId);
+  if (!ok.length) return;
+  if (env.PHOTOS) await env.PHOTOS.delete(ok.map((p) => `photo/${p}`));
+  await Promise.all(ok.map((p) => env.ARCHIVE.delete(`photo:${p}`)));
 }
 
 export async function storePhoto(env, bytes, type) {
   const id = newId();
-  await env.ARCHIVE.put(`photo:${id}`, bytes, { metadata: { type } });
+  await putPhotoBytes(env, id, bytes, type);
   return id;
 }
 
@@ -167,17 +215,9 @@ export async function handlePhotoUpload({ request, env }) {
 
 // GET /api/photo/<id> : 사진 보기. 아이디를 짐작할 수 없어 접근 코드 없이 열립니다(img 태그가 코드를 못 보냄).
 export async function handlePhotoGet({ env, id }) {
-  if (!isId(id)) return new Response('not found', { status: 404 });
-  const { value, metadata } = await env.ARCHIVE.getWithMetadata(`photo:${id}`, 'arrayBuffer');
-  if (!value) return new Response('not found', { status: 404 });
-  return new Response(value, {
-    headers: { 'content-type': metadata?.type || 'image/jpeg', 'cache-control': 'private, max-age=31536000, immutable' },
+  const p = await readPhoto(env, id);
+  if (!p) return new Response('not found', { status: 404 });
+  return new Response(p.bytes, {
+    headers: { 'content-type': p.type, 'cache-control': 'private, max-age=31536000, immutable' },
   });
-}
-
-// 사진 바이트를 읽습니다(AI 보강·백업용).
-export async function readPhoto(env, id) {
-  if (!isId(id)) return null;
-  const { value, metadata } = await env.ARCHIVE.getWithMetadata(`photo:${id}`, 'arrayBuffer');
-  return value ? { bytes: value, type: metadata?.type || 'image/jpeg' } : null;
 }

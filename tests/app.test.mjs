@@ -240,10 +240,47 @@ await test('Lot 번호·구매가 숫자·예전 기록 고치기', async () => 
   assert.equal(upd.cost, null);
 });
 
-console.log(`\n${passed}개 통과`);
 
-test('영어 문장이 섞이면 골라냄(브랜드·품번은 괜찮음)', async () => {
+await test('영어 문장이 섞이면 골라냄(브랜드·품번은 괜찮음)', async () => {
   const { foreignLines } = await import('../src/enrich.js');
   const ai = { summary: "Levi's Vintage Clothing 501ZXX 생지입니다 (기록).", background: 'This model was made for the East Coast market [1].', details: ['PC9 A0367-0004 라벨 (사진)'], dating: [], checks: [], reliability: { reason: '라벨 확인' } };
   assert.deepEqual(foreignLines(ai), ['This model was made for the East Coast market [1].']);
 });
+
+await test('R2가 연결되면 사진은 R2에, 예전 KV 사진은 읽을 때 R2로 옮김', async () => {
+  const objs = new Map();
+  const R2 = {
+    async put(k, v, o = {}) { objs.set(k, { v: v instanceof ArrayBuffer ? v : (v.buffer ?? v), type: o.httpMetadata?.contentType }); },
+    async get(k) { const e = objs.get(k); return e ? { arrayBuffer: async () => e.v, httpMetadata: { contentType: e.type } } : null; },
+    async delete(ks) { for (const k of [].concat(ks)) objs.delete(k); },
+  };
+  const e = env({ PHOTOS: R2 });
+  const up = await call(e, '/api/photos', { method: 'POST', body: new Uint8Array([1, 2, 3]), type: 'image/jpeg' });
+  assert.equal(up.status, 200);
+  assert.ok(objs.has(`photo/${up.data.id}`));
+  assert.ok(![...e.ARCHIVE.m.keys()].some((k) => k.startsWith('photo:')));
+  await e.ARCHIVE.put('photo:OLDphotoAAAAAAAAAAAAAA', new Uint8Array([9]).buffer, { metadata: { type: 'image/png' } });
+  const g = await route(req('/api/photo/OLDphotoAAAAAAAAAAAAAA'), e);
+  assert.equal(g.status, 200);
+  assert.equal(g.headers.get('content-type'), 'image/png');
+  assert.ok(objs.has('photo/OLDphotoAAAAAAAAAAAAAA'));
+  const cfg = await call(e, '/api/config');
+  assert.equal(cfg.data.photoStore, 'r2');
+});
+
+await test('적정가를 글에서 읽고, 목록에 함께 내보내며, 고칠 때 빠뜨리면 그대로 둠', async () => {
+  const { parseFair } = await import('../src/items.js');
+  assert.deepEqual(parseFair('18~22만원'), { low: 180000, high: 220000 });
+  assert.deepEqual(parseFair('적정가: 120,000원 ~ 150,000원'), { low: 120000, high: 150000 });
+  assert.equal(parseFair('$200'), null);
+  const e = env();
+  const { data } = await call(e, '/api/items', { method: 'POST', body: { brand: 'LVC', model: '1960 501ZXX', cost: 200000, fair: '20만 ~ 26만원' } });
+  assert.deepEqual(data.item.fair, { low: 200000, high: 260000 });
+  await call(e, `/api/items/${data.item.id}`, { method: 'PUT', body: { brand: 'LVC', model: '1960 501ZXX', cost: 200000 } });
+  const list = await call(e, '/api/items');
+  assert.deepEqual(list.data.items[0].fair, { low: 200000, high: 260000 });
+  await call(e, `/api/items/${data.item.id}`, { method: 'PUT', body: { brand: 'LVC', model: '1960 501ZXX', cost: 200000, fair: null } });
+  assert.equal((await call(e, '/api/items')).data.items[0].fair, null);
+});
+
+console.log(`\n${passed}개 통과`);

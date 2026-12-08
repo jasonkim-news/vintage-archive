@@ -1,7 +1,7 @@
 // Cloudflare Worker 진입점.
 // /api/* 만 코드로 처리하고, 나머지는 public 폴더의 화면 파일을 그대로 돌려줍니다.
 import { json, fail, checkAccess } from './http.js';
-import { handleItems, handlePhotoUpload, handlePhotoGet } from './items.js';
+import { handleItems, handlePhotoUpload, handlePhotoGet, photoStore } from './items.js';
 import { handleLink, handlePhotoImport } from './link.js';
 import { handleEnrich, searchProviders } from './enrich.js';
 import { handleRestore } from './backup.js';
@@ -16,6 +16,7 @@ function config(env) {
     ai: Boolean(env.GEMINI_API_KEY),
     search: searchProviders(env).length > 0,
     searchProviders: searchProviders(env),
+    photoStore: photoStore(env),
   });
 }
 

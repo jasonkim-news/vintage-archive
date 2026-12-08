@@ -13,5 +13,10 @@
   // (id를 빼면 새 이름으로 빈 저장 공간이 새로 생깁니다)
   "kv_namespaces": [
     { "binding": "ARCHIVE", "id": "540e3b3587e74a5e8193595daa8c74b5" }
+  ],
+  // 사진 저장소(R2). 버킷이 없으면 배포할 때 Cloudflare가 이 이름으로 자동으로 만듭니다.
+  // 새 사진은 여기에 넣고, 예전 KV 사진은 처음 열릴 때 이리로 옮겨집니다.
+  "r2_buckets": [
+    { "binding": "PHOTOS", "bucket_name": "bet-cave-photos" }
   ]
 }

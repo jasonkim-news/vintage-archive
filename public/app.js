@@ -151,7 +151,7 @@ function showLock() {
   const status = h('p', { class: 'status' });
   const go = async () => {
     localStorage.setItem(CODE_KEY, input.value.trim());
-    try { await api('/api/check'); route(); runPendingImports(); }
+    try { await api('/api/check'); route(); }
     catch { status.textContent = '코드가 맞지 않습니다.'; status.className = 'status err'; }
   };
   input.addEventListener('keydown', (e) => { if (e.key === 'Enter') go(); });
@@ -714,40 +714,10 @@ function route() {
   return showList();
 }
 
-// ---------- 한 번만 하는 사진 교체 ----------
-// /import/pending.json 에 적힌 기록의 사진을 형님이 찍은 사진으로 바꿉니다. 접근 코드가 있는 기기에서
-// 한 번 돌고, 끝나면 이 기기에 표시해 둡니다(다시 돌지 않음). 파일은 확인 후 저장소에서 지웁니다.
-async function runPendingImports() {
-  if (!localStorage.getItem(CODE_KEY)) return;
-  let jobs = [];
-  try { const r = await fetch('/import/pending.json', { cache: 'no-store' }); if (!r.ok) return; jobs = await r.json(); } catch { return; }
-  for (const job of jobs) {
-    const done = `va-import-${job.key}`;
-    if (localStorage.getItem(done)) continue;
-    let item;
-    try { ({ item } = await api(`/api/items/${job.id}`)); } catch (e) { if (/찾을 수 없/.test(e.message)) localStorage.setItem(done, '1'); continue; }
-    const ids = [];
-    try {
-      for (const [i, url] of job.photos.entries()) {
-        toast(`직접 찍은 사진으로 바꾸는 중 ${i + 1} / ${job.photos.length}`, 60000);
-        const blob = await (await fetch(url, { cache: 'no-store' })).blob();
-        const { id } = await api('/api/photos', { method: 'POST', raw: blob, type: 'image/jpeg' });
-        ids.push(id);
-      }
-      await api(`/api/items/${job.id}`, { method: 'PUT', body: { ...item, ...(job.fields || {}), photos: ids } });
-      localStorage.setItem(done, '1');
-      listCache = null;
-      toast(`사진 ${ids.length}장을 바꿨습니다.`);
-      route();
-    } catch (e) { toast(`사진을 바꾸지 못했습니다: ${e.message}`, 5000); }
-  }
-}
-
 (async function boot() {
   try { config = await (await fetch('/api/config')).json(); } catch { /* 오프라인이면 기본값 */ }
   if (config.locked && !localStorage.getItem(CODE_KEY)) showLock();
   else route();
   window.addEventListener('hashchange', route);
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
-  runPendingImports();
 })();

@@ -81,6 +81,15 @@ function topBar({ back, title, center, right } = {}) {
     right || h('span', { class: 'iconbtn', 'aria-hidden': 'true' }));
 }
 
+// 여러 개를 n개씩 동시에 처리하고, 결과는 넣은 순서대로 돌려줍니다.
+async function inOrder(list, n, fn) {
+  const out = new Array(list.length);
+  let next = 0;
+  const worker = async () => { while (next < list.length) { const i = next++; out[i] = await fn(list[i], i); } };
+  await Promise.all(Array.from({ length: Math.min(n, list.length) }, worker));
+  return out;
+}
+
 async function api(path, { method = 'GET', body, raw, type } = {}) {
   const headers = { 'x-access-code': localStorage.getItem(CODE_KEY) || '' };
   let payload;
@@ -379,15 +388,17 @@ async function showEdit(id) {
       f.link.value = info.url || url;
       const sellerText = info.description || '';
       if (sellerText && !f.memo.value.includes(sellerText.slice(0, 40))) f.memo.value = [f.memo.value.trim(), `판매글\n${sellerText}`].filter(Boolean).join('\n\n');
-      let got = 0;
       const imgs = (info.images || []).slice(0, 20 - photos.length);
-      for (const [i, src] of imgs.entries()) {
-        linkStatus.textContent = `사진 받는 중 ${i + 1} / ${imgs.length}`;
-        try {
-          const { id: pid } = await api('/api/photos/import', { method: 'POST', body: { url: src, referer: info.url || url } });
-          photos.push(pid); got++; drawPhotos();
-        } catch { /* 한 장 실패는 건너뜀 */ }
-      }
+      let done = 0;
+      linkStatus.textContent = `사진 받는 중 0 / ${imgs.length}`;
+      // 세 장씩 동시에 받고, 순서는 판매 페이지 순서 그대로 둡니다
+      const ids = await inOrder(imgs, 3, async (src) => {
+        try { return (await api('/api/photos/import', { method: 'POST', body: { url: src, referer: info.url || url } })).id; }
+        catch { return null; } // 한 장 실패는 건너뜀
+        finally { linkStatus.textContent = `사진 받는 중 ${++done} / ${imgs.length}`; }
+      });
+      const got = ids.filter(Boolean).length;
+      photos.push(...ids.filter(Boolean).slice(0, 20 - photos.length)); drawPhotos();
       linkStatus.textContent = `불러왔습니다. 사진 ${got}장${imgs.length > got ? ` (못 받은 사진 ${imgs.length - got}장)` : ''}. 빈 칸만 채웠으니 모델명과 품목을 나눠 다듬어 주세요.`;
     } catch (e) {
       linkStatus.className = 'status err';
@@ -403,17 +414,21 @@ async function showEdit(id) {
     const files = [...fileInput.files].slice(0, 20 - photos.length);
     fileInput.value = '';
     photoStatus.className = 'status';
-    for (const [i, file] of files.entries()) {
-      busy++;
-      photoStatus.textContent = `사진 올리는 중 ${i + 1} / ${files.length}`;
-      try {
-        const blob = await resizePhoto(file);
-        const { id: pid } = await api('/api/photos', { method: 'POST', raw: blob, type: 'image/jpeg' });
-        photos.push(pid);
-        drawPhotos();
-      } catch (e) { photoStatus.className = 'status err'; photoStatus.textContent = `사진 한 장을 올리지 못했습니다: ${e.message}`; }
-      finally { busy--; }
-    }
+    let done = 0;
+    busy++;
+    photoStatus.textContent = `사진 올리는 중 0 / ${files.length}`;
+    try {
+      // 줄이기·올리기를 세 장씩 동시에, 순서는 고른 순서 그대로
+      const ids = await inOrder(files, 3, async (file) => {
+        try {
+          const blob = await resizePhoto(file);
+          return (await api('/api/photos', { method: 'POST', raw: blob, type: 'image/jpeg' })).id;
+        } catch (e) { photoStatus.className = 'status err'; photoStatus.textContent = `사진 한 장을 올리지 못했습니다: ${e.message}`; return null; }
+        finally { if (!photoStatus.classList.contains('err')) photoStatus.textContent = `사진 올리는 중 ${++done} / ${files.length}`; }
+      });
+      photos.push(...ids.filter(Boolean).slice(0, 20 - photos.length));
+      drawPhotos();
+    } finally { busy--; }
     if (!busy && !photoStatus.classList.contains('err')) photoStatus.textContent = '';
   });
   function drawPhotos() {
@@ -652,13 +667,12 @@ async function makeBackup(status) {
   for (const [i, it] of items.entries()) {
     status.textContent = `백업 만드는 중 ${i + 1} / ${items.length}`;
     const { item } = await api(`/api/items/${it.id}`);
-    const photos = [];
-    for (const p of item.photos) {
+    const photos = (await inOrder(item.photos, 4, async (p) => {
       const res = await fetch(photoUrl(p));
-      if (!res.ok) continue;
+      if (!res.ok) return null;
       const blob = await res.blob();
-      photos.push({ id: p, type: blob.type || 'image/jpeg', data: await blobToB64(blob) });
-    }
+      return { id: p, type: blob.type || 'image/jpeg', data: await blobToB64(blob) };
+    })).filter(Boolean);
     entries.push({ item, photos });
   }
   const file = new Blob([JSON.stringify({ app: 'vintage-archive', version: 1, exportedAt: new Date().toISOString(), entries })], { type: 'application/json' });

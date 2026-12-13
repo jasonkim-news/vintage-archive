@@ -139,24 +139,39 @@ export async function putPhotoBytes(env, id, bytes, type) {
   else await env.ARCHIVE.put(`photo:${id}`, bytes, { metadata: { type } });
 }
 
+// R2에 있으면 내용을 그대로 흘려 보내고(메모리에 다 올리지 않음), 없으면 예전 KV 사진을 읽어 R2로 옮겨 둡니다.
 export async function readPhoto(env, id) {
   if (!isId(id)) return null;
   if (env.PHOTOS) {
     const obj = await env.PHOTOS.get(`photo/${id}`);
-    if (obj) return { bytes: await obj.arrayBuffer(), type: obj.httpMetadata?.contentType || 'image/jpeg' };
+    if (obj) return { body: obj.body, type: obj.httpMetadata?.contentType || 'image/jpeg', size: obj.size };
   }
   const { value, metadata } = await env.ARCHIVE.getWithMetadata(`photo:${id}`, 'arrayBuffer');
   if (!value) return null;
   const type = metadata?.type || 'image/jpeg';
-  // 예전 KV 사진은 R2로 한 번 옮겨 둡니다(KV 쪽은 지우지 않음: 지우기도 KV 쓰기 한도를 씁니다).
-  if (env.PHOTOS) await env.PHOTOS.put(`photo/${id}`, value, { httpMetadata: { contentType: type } }).catch(() => {});
-  return { bytes: value, type };
+  // KV 쪽은 지우지 않습니다(지우기도 KV 하루 쓰기 한도를 씁니다). 대신 R2로 옮겼다는 표시를 R2에 남깁니다.
+  if (env.PHOTOS) await env.PHOTOS.put(`photo/${id}`, value, { httpMetadata: { contentType: type }, customMetadata: { fromKv: '1' } }).catch(() => {});
+  return { body: value, type, size: value.byteLength };
+}
+
+// 목록·썸네일용 작은 사진(긴 변 480px). 화면이 처음 큰 사진을 받았을 때 만들어 올려 둡니다. R2에만 둡니다.
+export async function readThumb(env, id) {
+  if (!env.PHOTOS || !isId(id)) return null;
+  const obj = await env.PHOTOS.get(`thumb/${id}`);
+  return obj ? { body: obj.body, type: 'image/jpeg', size: obj.size } : null;
 }
 
 async function deletePhotos(env, ids) {
   const ok = ids.filter(isId);
   if (!ok.length) return;
-  if (env.PHOTOS) await env.PHOTOS.delete(ok.map((p) => `photo/${p}`));
+  if (env.PHOTOS) {
+    // KV에서 옮겨 온 사진만 KV 원본도 지웁니다. R2에 바로 올린 사진은 KV에 없으니 지우기(=KV 쓰기)를 하지 않습니다.
+    const heads = await Promise.all(ok.map((p) => env.PHOTOS.head(`photo/${p}`).catch(() => null)));
+    const kvToo = ok.filter((p, i) => !heads[i] || heads[i].customMetadata?.fromKv);
+    await env.PHOTOS.delete([...ok.map((p) => `photo/${p}`), ...ok.map((p) => `thumb/${p}`)]);
+    await Promise.all(kvToo.map((p) => env.ARCHIVE.delete(`photo:${p}`)));
+    return;
+  }
   await Promise.all(ok.map((p) => env.ARCHIVE.delete(`photo:${p}`)));
 }
 
@@ -213,11 +228,23 @@ export async function handlePhotoUpload({ request, env }) {
   return json(200, { id: await storePhoto(env, bytes, type) });
 }
 
-// GET /api/photo/<id> : 사진 보기. 아이디를 짐작할 수 없어 접근 코드 없이 열립니다(img 태그가 코드를 못 보냄).
-export async function handlePhotoGet({ env, id }) {
-  const p = await readPhoto(env, id);
-  if (!p) return new Response('not found', { status: 404 });
-  return new Response(p.bytes, {
-    headers: { 'content-type': p.type, 'cache-control': 'private, max-age=31536000, immutable' },
+// GET /api/photo/<id>[?s=t] : 사진 보기(s=t면 작은 사진). 아이디를 짐작할 수 없어 접근 코드 없이 열립니다(img 태그가 코드를 못 보냄).
+export async function handlePhotoGet({ env, id, thumb = false }) {
+  const p = thumb ? await readThumb(env, id) : await readPhoto(env, id);
+  if (!p) return new Response('not found', { status: 404, headers: { 'cache-control': 'no-store' } });
+  return new Response(p.body, {
+    headers: { 'content-type': p.type, 'content-length': String(p.size), 'cache-control': 'private, max-age=31536000, immutable' },
   });
+}
+
+// POST /api/photo/<id>/thumb : 작은 사진 올리기(JPG, 300KB 이하). 원본이 있는 사진에만 받습니다.
+export async function handleThumbUpload({ request, env, id }) {
+  if (request.method !== 'POST') return fail(405, '지원하지 않는 요청입니다.');
+  if (!env.PHOTOS) return fail(409, '작은 사진은 R2 저장소에서만 씁니다.');
+  if (!isId(id) || !(await env.PHOTOS.head(`photo/${id}`))) return fail(404, '사진을 찾을 수 없습니다.');
+  const type = (request.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
+  const bytes = await request.arrayBuffer();
+  if (type !== 'image/jpeg' || !bytes.byteLength || bytes.byteLength > 300 * 1024) return fail(400, '작은 사진은 JPG, 300KB 이하만 됩니다.');
+  await env.PHOTOS.put(`thumb/${id}`, bytes, { httpMetadata: { contentType: 'image/jpeg' } });
+  return json(200, { ok: true });
 }

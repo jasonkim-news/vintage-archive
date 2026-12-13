@@ -233,7 +233,10 @@ export async function handleEnrich({ request, env }) {
 
   const [{ sources, used }, photos] = await Promise.all([
     webSearch(env, searchQueries(rec)),
-    Promise.all((rec.photos || []).slice(0, MAX_PHOTOS_TO_AI).map((p) => readPhoto(env, p))),
+    Promise.all((rec.photos || []).slice(0, MAX_PHOTOS_TO_AI).map(async (p) => {
+      const ph = await readPhoto(env, p);
+      return ph && { type: ph.type, bytes: await new Response(ph.body).arrayBuffer() };
+    })),
   ]);
 
   const parts = [];

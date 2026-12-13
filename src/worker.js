@@ -1,7 +1,7 @@
 // Cloudflare Worker 진입점.
 // /api/* 만 코드로 처리하고, 나머지는 public 폴더의 화면 파일을 그대로 돌려줍니다.
 import { json, fail, checkAccess } from './http.js';
-import { handleItems, handlePhotoUpload, handlePhotoGet, photoStore } from './items.js';
+import { handleItems, handlePhotoUpload, handlePhotoGet, handleThumbUpload, photoStore } from './items.js';
 import { handleLink, handlePhotoImport } from './link.js';
 import { handleEnrich, searchProviders } from './enrich.js';
 import { handleRestore } from './backup.js';
@@ -31,7 +31,7 @@ export async function route(request, env) {
   if (!env.ARCHIVE) return fail(500, '저장소(ARCHIVE)가 연결되어 있지 않습니다.');
 
   const photo = /^\/api\/photo\/([A-Za-z0-9_-]+)$/.exec(pathname);
-  if (photo && request.method === 'GET') return handlePhotoGet({ env, id: photo[1] });
+  if (photo && request.method === 'GET') return handlePhotoGet({ env, id: photo[1], thumb: new URL(request.url).searchParams.get('s') === 't' });
 
   const denied = checkAccess(request, env);
   if (denied) return denied;
@@ -41,6 +41,8 @@ export async function route(request, env) {
   const item = /^\/api\/items\/([A-Za-z0-9_-]+)$/.exec(pathname);
   if (item) return handleItems({ request, env, id: item[1] });
   if (pathname === '/api/photos') return handlePhotoUpload({ request, env });
+  const thumb = /^\/api\/photo\/([A-Za-z0-9_-]+)\/thumb$/.exec(pathname);
+  if (thumb) return handleThumbUpload({ request, env, id: thumb[1] });
   if (pathname === '/api/photos/import') return handlePhotoImport({ request, env });
   if (pathname === '/api/link') return handleLink({ request, env });
   if (pathname === '/api/enrich') return handleEnrich({ request, env });

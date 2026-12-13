@@ -50,6 +50,39 @@ function h(tag, attrs, ...kids) {
   return el;
 }
 const photoUrl = (id) => `/api/photo/${encodeURIComponent(id)}`;
+
+// 작은 사진(목록·썸네일용). R2를 쓸 때만 있고, 아직 없으면 큰 사진을 보여 준 뒤 그 사진으로 만들어 올려 둡니다(다음부터는 작은 사진).
+const THUMB_MAX = 480;
+const thumbTried = new Set();
+async function makeThumb(source) {
+  const bmp = await createImageBitmap(source);
+  const scale = Math.min(1, THUMB_MAX / Math.max(bmp.width, bmp.height));
+  const c = document.createElement('canvas');
+  c.width = Math.round(bmp.width * scale);
+  c.height = Math.round(bmp.height * scale);
+  c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+  bmp.close?.();
+  return new Promise((r) => c.toBlob(r, 'image/jpeg', 0.8));
+}
+async function uploadThumb(id, source) {
+  if (config.photoStore !== 'r2' || thumbTried.has(id) || (config.locked && !localStorage.getItem(CODE_KEY))) return;
+  thumbTried.add(id);
+  try {
+    const blob = await makeThumb(source);
+    if (blob) await api(`/api/photo/${encodeURIComponent(id)}/thumb`, { method: 'POST', raw: blob, type: 'image/jpeg' });
+  } catch { /* 작은 사진은 없어도 큰 사진으로 보입니다 */ }
+}
+function thumbImg(id, attrs = {}) {
+  if (config.photoStore !== 'r2') return h('img', { src: photoUrl(id), alt: '', decoding: 'async', ...attrs });
+  const img = h('img', { src: `${photoUrl(id)}?s=t`, alt: '', decoding: 'async', ...attrs });
+  img.addEventListener('error', () => {
+    if (img.dataset.full) return;
+    img.dataset.full = '1';
+    img.addEventListener('load', () => { createImageBitmap(img).then((b) => uploadThumb(id, b)).catch(() => {}); }, { once: true });
+    img.src = photoUrl(id);
+  }, { once: true });
+  return img;
+}
 const lotText = (n) => `Lot ${String(n || 0).padStart(4, '0')}`;
 const won = (n) => (n == null ? '' : `${Math.round(n).toLocaleString('ko-KR')}원`);
 const shortDate = (d) => (d ? d.slice(2).replace(/-/g, '.') : '');
@@ -173,7 +206,7 @@ function showLock() {
 // ---------- 아카이브(목록) ----------
 function card(it) {
   return h('a', { class: 'card', href: `#/item/${it.id}` },
-    h('div', { class: 'ph' }, it.cover ? h('img', { src: photoUrl(it.cover), alt: '', loading: 'lazy' }) : icon('image', 28)),
+    h('div', { class: 'ph' }, it.cover ? thumbImg(it.cover, { loading: 'lazy' }) : icon('image', 28)),
     h('span', { class: 'lot' }, lotText(it.lot)),
     h('div', { class: 'body' },
       h('span', { class: 'b' }, it.brand || '브랜드 미입력'),
@@ -294,7 +327,7 @@ async function showItem(id, { enrichNow = false } = {}) {
       const thumbs = it.photos.map((p, i) => h('button', {
         type: 'button', 'aria-label': `사진 ${i + 1}`, 'aria-current': String(i === 0),
         onclick: () => gal.scrollTo({ left: i * gal.clientWidth, behavior: 'smooth' }),
-      }, h('img', { src: photoUrl(p), alt: '', loading: 'lazy' })));
+      }, thumbImg(p, { loading: 'lazy' })));
       gal.addEventListener('scroll', () => {
         const i = Math.round(gal.scrollLeft / gal.clientWidth);
         n.textContent = `${i + 1} / ${it.photos.length}`;
@@ -422,7 +455,9 @@ async function showEdit(id) {
       const ids = await inOrder(files, 3, async (file) => {
         try {
           const blob = await resizePhoto(file);
-          return (await api('/api/photos', { method: 'POST', raw: blob, type: 'image/jpeg' })).id;
+          const { id } = await api('/api/photos', { method: 'POST', raw: blob, type: 'image/jpeg' });
+          await uploadThumb(id, blob);
+          return id;
         } catch (e) { photoStatus.className = 'status err'; photoStatus.textContent = `사진 한 장을 올리지 못했습니다: ${e.message}`; return null; }
         finally { if (!photoStatus.classList.contains('err')) photoStatus.textContent = `사진 올리는 중 ${++done} / ${files.length}`; }
       });
@@ -434,7 +469,7 @@ async function showEdit(id) {
   function drawPhotos() {
     photoGrid.replaceChildren(...[
       ...photos.map((p, i) => h('div', { class: `p${i === 0 ? ' first' : ''}` },
-        h('img', { src: photoUrl(p), alt: '' }),
+        thumbImg(p),
         h('button', { type: 'button', class: 'x', 'aria-label': '사진 빼기', onclick: () => { photos.splice(i, 1); drawPhotos(); } }, icon('x', 14, 2)),
         i > 0 ? h('button', { type: 'button', class: 'lead', onclick: () => { photos.unshift(...photos.splice(i, 1)); drawPhotos(); } }, '대표로') : null)),
       photos.length < 20 ? h('button', { type: 'button', class: 'add', onclick: () => fileInput.click() }, icon('plus', 22), '사진') : null].filter(Boolean));

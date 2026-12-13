@@ -250,8 +250,9 @@ await test('영어 문장이 섞이면 골라냄(브랜드·품번은 괜찮음)
 await test('R2가 연결되면 사진은 R2에, 예전 KV 사진은 읽을 때 R2로 옮김', async () => {
   const objs = new Map();
   const R2 = {
-    async put(k, v, o = {}) { objs.set(k, { v: v instanceof ArrayBuffer ? v : (v.buffer ?? v), type: o.httpMetadata?.contentType }); },
-    async get(k) { const e = objs.get(k); return e ? { arrayBuffer: async () => e.v, httpMetadata: { contentType: e.type } } : null; },
+    async put(k, v, o = {}) { objs.set(k, { v: v instanceof ArrayBuffer ? v : (v.buffer ?? v), type: o.httpMetadata?.contentType, meta: o.customMetadata || {} }); },
+    async get(k) { const e = objs.get(k); return e ? { body: e.v, size: e.v.byteLength, arrayBuffer: async () => e.v, httpMetadata: { contentType: e.type }, customMetadata: e.meta } : null; },
+    async head(k) { const e = objs.get(k); return e ? { size: e.v.byteLength, customMetadata: e.meta } : null; },
     async delete(ks) { for (const k of [].concat(ks)) objs.delete(k); },
   };
   const e = env({ PHOTOS: R2 });
@@ -266,6 +267,22 @@ await test('R2가 연결되면 사진은 R2에, 예전 KV 사진은 읽을 때 R
   assert.ok(objs.has('photo/OLDphotoAAAAAAAAAAAAAA'));
   const cfg = await call(e, '/api/config');
   assert.equal(cfg.data.photoStore, 'r2');
+
+  // 작은 사진: 없으면 404, 올리면 받아 줌, 기록에서 사진을 빼면 함께 지움. R2에 바로 올린 사진은 KV 지우기를 하지 않음.
+  const id = up.data.id;
+  assert.equal((await route(req(`/api/photo/${id}?s=t`), e)).status, 404);
+  const t = await call(e, `/api/photo/${id}/thumb`, { method: 'POST', body: new Uint8Array([7, 7]), type: 'image/jpeg' });
+  assert.equal(t.status, 200);
+  assert.equal((await route(req(`/api/photo/${id}?s=t`), e)).status, 200);
+  const big = await call(e, `/api/photo/${id}/thumb`, { method: 'POST', body: new Uint8Array(400 * 1024), type: 'image/jpeg' });
+  assert.equal(big.status, 400);
+  const { data: made } = await call(e, '/api/items', { method: 'POST', body: { brand: 'RRL', photos: [id, 'OLDphotoAAAAAAAAAAAAAA'] } });
+  const deletes = [];
+  const del = e.ARCHIVE.delete.bind(e.ARCHIVE);
+  e.ARCHIVE.delete = async (k) => { deletes.push(k); return del(k); };
+  await call(e, `/api/items/${made.item.id}`, { method: 'PUT', body: { brand: 'RRL', photos: [] } });
+  assert.ok(!objs.has(`photo/${id}`) && !objs.has(`thumb/${id}`));
+  assert.deepEqual(deletes, ['photo:OLDphotoAAAAAAAAAAAAAA']);
 });
 
 await test('적정가를 글에서 읽고, 목록에 함께 내보내며, 고칠 때 빠뜨리면 그대로 둠', async () => {

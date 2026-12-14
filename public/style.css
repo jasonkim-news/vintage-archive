@@ -229,11 +229,11 @@ main { max-width: 760px; margin: 0 auto; padding-bottom: calc(env(safe-area-inse
   /* 상세: 왼쪽 사진, 오른쪽 정보. 두 칸의 아래 끝을 창 아래에 맞추고, 정보가 길면 오른쪽만 스크롤합니다. */
   .detail { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); gap: 28px; padding: 0 20px 20px; height: calc(100vh - 76px); box-sizing: border-box; }
   .detail.solo { grid-template-columns: minmax(0, 720px); justify-content: center; height: auto; }
-  .detail .media { min-height: 0; display: flex; }
-  .detail .frame { margin: 0; flex: 1; min-height: 0; display: flex; flex-direction: column; box-sizing: border-box; }
+  .detail .media { min-height: 0; min-width: 0; display: flex; }
+  .detail .frame { margin: 0; flex: 1; min-height: 0; min-width: 0; display: flex; flex-direction: column; box-sizing: border-box; }
   .detail .gallery { flex: 1; min-height: 0; }
   .detail .gallery img { aspect-ratio: auto; height: 100%; max-height: none; }
-  .detail .info { min-height: 0; overflow-y: auto; padding-right: 6px; scrollbar-width: thin; scrollbar-color: #3A4253 transparent; }
+  .detail .info { min-height: 0; min-width: 0; overflow-y: auto; padding-right: 6px; scrollbar-width: thin; scrollbar-color: #3A4253 transparent; }
   .detail .info::-webkit-scrollbar { width: 6px; }
   .detail .info::-webkit-scrollbar-thumb { background: #3A4253; border-radius: 3px; }
   .detail .info > :last-child { margin-bottom: 4px; }

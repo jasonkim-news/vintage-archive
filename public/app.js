@@ -333,7 +333,7 @@ async function showItem(id, { enrichNow = false } = {}) {
         n.textContent = `${i + 1} / ${it.photos.length}`;
         thumbs.forEach((b, j) => b.setAttribute('aria-current', String(i === j)));
       }, { passive: true });
-      parts.push(h('div', { class: 'frame' }, gal, it.photos.length > 1 ? h('div', { class: 'thumbs' }, thumbs, n) : null));
+      parts.push(h('div', { class: 'media' }, h('div', { class: 'frame' }, gal, it.photos.length > 1 ? h('div', { class: 'thumbs' }, thumbs, n) : null)));
     }
     parts.push(h('div', { class: 'name' },
       it.brand ? h('span', { class: 'b' }, it.brand) : null,
@@ -349,7 +349,10 @@ async function showItem(id, { enrichNow = false } = {}) {
     parts.push(sec('메모', it.memo));
     const note = fieldNote(it, (saved) => { item = saved; render(saved); toast('FIELD NOTE를 붙였습니다.'); });
     parts.push(note);
-    app.replaceChildren(...parts.filter(Boolean));
+    // 컴퓨터 화면: 사진은 왼쪽에 고정, 정보는 오른쪽. 휴대폰에서는 지금처럼 위아래로.
+    const [top, ...rest] = parts.filter(Boolean);
+    const media = rest[0]?.classList?.contains('media') ? rest.shift() : null;
+    app.replaceChildren(top, h('div', { class: media ? 'detail' : 'detail solo' }, media, h('div', { class: 'info' }, rest)));
     return note;
   };
   const note = render(item);
@@ -755,6 +758,8 @@ function route() {
   const hash = location.hash || '#/';
   let m;
   window.scrollTo(0, 0);
+  // 컴퓨터 화면에서는 목록·상세만 넓게 씁니다(입력·장부·설정은 읽기 편한 폭 그대로).
+  app.classList.toggle('wide', hash === '#/' || hash.startsWith('#/item/'));
   if ((m = /^#\/item\/([\w-]+)$/.exec(hash))) return showItem(m[1]);
   if ((m = /^#\/edit\/([\w-]+)$/.exec(hash))) return showEdit(m[1]);
   if (hash === '#/new') return showEdit(null);
